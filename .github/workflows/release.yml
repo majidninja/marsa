@@ -22,7 +22,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      # Its own cache: C libraries built on a newer system do not link here.
       - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: v0-rust-ubuntu-22.04
       - run: cargo build --release --locked -p marsa
       # Check: the newest glibc the program asks for is 2.35 or older.
       - run: |
