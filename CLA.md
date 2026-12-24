@@ -3,9 +3,9 @@
 Version 1.0
 
 Thank you for contributing to Marsa. This agreement makes clear what rights
-you give to the project owner, majidninja ("the Owner"), when you send a
-contribution. It does not take away your own rights: you keep the copyright
-in your work and can use it however you like.
+you give to the project owner, Majid Ali (majidninja, "the Owner"), when you
+send a contribution. It does not take away your own rights: you keep the
+copyright in your work and can use it however you like.
 
 ## 1. Definitions
 
