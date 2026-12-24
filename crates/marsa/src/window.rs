@@ -95,6 +95,13 @@ pub fn run(runtime: &Handle) -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("marsa: cannot open the window: {e}");
+            // Started from the desktop there is no terminal to read it in.
+            #[cfg(windows)]
+            rfd::MessageDialog::new()
+                .set_level(rfd::MessageLevel::Error)
+                .set_title("Marsa")
+                .set_description(format!("Marsa cannot open its window: {e}"))
+                .show();
             ExitCode::FAILURE
         }
     }

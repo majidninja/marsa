@@ -2802,7 +2802,7 @@ dependencies = [
 
 [[package]]
 name = "marsa"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "arboard",
  "chrono",
@@ -2828,7 +2828,7 @@ dependencies = [
 
 [[package]]
 name = "marsa-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -2856,7 +2856,7 @@ dependencies = [
 
 [[package]]
 name = "marsa-drop"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "raw-window-handle",
  "rustix 1.1.6",
@@ -2866,7 +2866,7 @@ dependencies = [
 
 [[package]]
 name = "marsa-term"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "alacritty_terminal",
 ]

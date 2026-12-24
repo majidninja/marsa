@@ -1,0 +1,58 @@
+name: try-windows
+on:
+  push:
+    branches: [windows-setup]
+jobs:
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace
+        env: { RUSTFLAGS: -D warnings }
+  setup:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p marsa
+      # marsa.exe is the window; marsa.com, made from it, is the command line.
+      - shell: pwsh
+        run: packaging/windows/console-copy.ps1 target/release
+      # The portable build: nothing to install.
+      - shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist/marsa | Out-Null
+          Copy-Item target/release/marsa.exe, target/release/marsa.com, LICENSE, THIRD-PARTY-LICENSES.txt, README.md dist/marsa/
+          Compress-Archive -Path dist/marsa -DestinationPath marsa-windows-x86_64.zip
+      # The installer: packaging/windows/marsa.wxs built with WiX v5. MSI
+      # versions are numeric, so a pre-release suffix ("-dev") is dropped.
+      - shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          wix extension add -g WixToolset.UI.wixext/5.0.2
+          $meta = cargo metadata --no-deps --format-version 1 | ConvertFrom-Json
+          $version = ($meta.packages | Where-Object name -eq 'marsa').version
+          $version = $version.Split('-')[0]
+          wix build packaging/windows/marsa.wxs -arch x64 -ext WixToolset.UI.wixext `
+            -d "Version=$version" -d "BinDir=$PWD\target\release" -d "RootDir=$PWD" `
+            -o marsa-windows-x86_64.msi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # Check: install it without its pages, use it, and remove it again.
+      - shell: pwsh
+        run: packaging/windows/check-installer.ps1 marsa-windows-x86_64.msi
+      - shell: powershell
+        run: ./try-setup.ps1
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: shots/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: marsa-windows-x86_64.*

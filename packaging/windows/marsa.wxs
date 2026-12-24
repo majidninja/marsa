@@ -1,14 +1,34 @@
 <!--
   Windows installer for Marsa (WiX v5 schema). Built by the release workflow:
-    wix build packaging/windows/marsa.wxs -arch x64 -d Version=0.1.0
-      -d BinDir=<dir with marsa.exe> -d RootDir=<repository> -o marsa.msi
+    wix extension add -g WixToolset.UI.wixext/5.0.2
+    wix build packaging/windows/marsa.wxs -arch x64 -ext WixToolset.UI.wixext
+      -d Version=0.1.0 -d BinDir=<dir with marsa.exe and marsa.com>
+      -d RootDir=<repository> -o marsa.msi
   The UpgradeCode never changes: it lets a newer MSI replace an older one.
+
+  Pages: welcome, folder, shortcuts, ready, done. Without pages (msiexec /qn)
+  the same choices are INSTALLFOLDER="D:\Marsa" and DESKTOPSHORTCUT="".
 -->
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Package Name="Marsa" Manufacturer="Marsa" Version="$(var.Version)"
            UpgradeCode="6F3A2B9E-4C1D-4E8A-9B7F-2D5C8E1A3F60" Scope="perMachine">
     <MajorUpgrade DowngradeErrorMessage="A newer version of Marsa is already installed." />
     <MediaTemplate EmbedCab="yes" />
+
+    <!-- The choices, and those of the version being replaced as their defaults. -->
+    <Property Id="INSTALLFOLDER" Secure="yes" />
+    <Property Id="DESKTOPSHORTCUT" Value="1" Secure="yes" />
+    <Property Id="PREVIOUSFOLDER" Secure="yes">
+      <RegistrySearch Id="PreviousFolder" Root="HKLM" Key="Software\Marsa" Name="InstallFolder" Type="raw" />
+    </Property>
+    <Property Id="PREVIOUSSHORTCUT" Secure="yes">
+      <RegistrySearch Id="PreviousShortcut" Root="HKLM" Key="Software\Marsa" Name="DesktopShortcut" Type="raw" />
+    </Property>
+    <SetProperty Action="KeepFolder" Id="INSTALLFOLDER" Value="[PREVIOUSFOLDER]" After="AppSearch"
+                 Sequence="first" Condition="PREVIOUSFOLDER AND NOT INSTALLFOLDER" />
+    <SetProperty Action="KeepShortcutChoice" Id="DESKTOPSHORTCUT" Value="[PREVIOUSSHORTCUT]"
+                 After="AppSearch" Sequence="first" Condition="PREVIOUSFOLDER" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="Marsa">
@@ -18,6 +38,11 @@
                       Description="Terminal and remote-access client"
                       WorkingDirectory="INSTALLFOLDER" Advertise="no" />
           </File>
+          <RegistryValue Root="HKLM" Key="Software\Marsa" Name="InstallFolder"
+                         Type="string" Value="[INSTALLFOLDER]" />
+        </Component>
+        <Component>
+          <File Id="MarsaCom" Source="$(var.BinDir)\marsa.com" KeyPath="yes" />
         </Component>
         <Component>
           <File Id="License" Source="$(var.RootDir)\LICENSE" Name="LICENSE.txt" KeyPath="yes" />
@@ -28,8 +53,57 @@
         <Component>
           <File Id="Readme" Source="$(var.RootDir)\README.md" KeyPath="yes" />
         </Component>
+        <Component Id="DesktopShortcut" Guid="B0C6C0B5-6B0E-4B0B-9C43-2C1B7A5D9E14"
+                   Condition="DESKTOPSHORTCUT">
+          <RegistryValue Root="HKLM" Key="Software\Marsa" Name="DesktopShortcut"
+                         Type="string" Value="1" KeyPath="yes" />
+          <Shortcut Id="DesktopShortcut" Directory="DesktopFolder" Name="Marsa"
+                    Description="Terminal and remote-access client"
+                    Target="[#MarsaExe]" WorkingDirectory="INSTALLFOLDER" />
+        </Component>
       </Directory>
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="DesktopFolder" />
+
+    <!-- WiX's folder wizard without its license page (the GPL asks nobody to
+         accept it before using the program) and with a page for shortcuts. -->
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <WixVariable Id="WixUIBannerBmp" Value="$(var.RootDir)\packaging\windows\banner.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="$(var.RootDir)\packaging\windows\dialog.bmp" />
+    <UI>
+      <Dialog Id="ShortcutsDlg" Width="370" Height="270" Title="[ProductName] Setup">
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17"
+                 Default="yes" Text="!(loc.WixUINext)" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17"
+                 Text="!(loc.WixUIBack)" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17"
+                 Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15"
+                 Transparent="yes" NoPrefix="yes" Text="Choose where to put shortcuts to Marsa." />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="200" Height="15"
+                 Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}Shortcuts" />
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44"
+                 TabSkip="no" Text="!(loc.InstallDirDlgBannerBitmap)" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Desktop" Type="CheckBox" X="20" Y="64" Width="320" Height="18"
+                 Property="DESKTOPSHORTCUT" CheckBoxValue="1" Text="Create a shortcut on the &amp;desktop" />
+        <Control Id="StartMenu" Type="Text" X="20" Y="92" Width="320" Height="18"
+                 NoPrefix="yes" Text="Marsa is always added to the Start menu." />
+      </Dialog>
+
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg"
+               Order="2" Condition="NOT Installed" />
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2" />
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="NewDialog" Value="ShortcutsDlg" Order="5"
+               Condition="WIXUI_DONTVALIDATEPATH OR WIXUI_INSTALLDIR_VALID=&quot;1&quot;" />
+      <Publish Dialog="ShortcutsDlg" Control="Back" Event="NewDialog" Value="InstallDirDlg" />
+      <Publish Dialog="ShortcutsDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="ShortcutsDlg"
+               Order="3" Condition="NOT Installed" />
+    </UI>
   </Package>
 </Wix>

@@ -18,7 +18,7 @@ Each release on the project's GitHub page has these files:
 | `marsa-linux-x86_64.deb` | Debian, Ubuntu: `sudo apt install ./marsa-linux-x86_64.deb` |
 | `marsa-linux-x86_64.rpm` | Fedora, RHEL, openSUSE: `sudo dnf install ./marsa-linux-x86_64.rpm` |
 | `marsa-linux-x86_64.AppImage` | Any 64-bit Linux desktop: `chmod +x` it and run it |
-| `marsa-windows-x86_64.msi` | Windows installer (Start menu entry "Marsa") |
+| `marsa-windows-x86_64.msi` | Windows installer: asks for the folder and a desktop shortcut, and adds Marsa to the Start menu |
 | `marsa-windows-x86_64.zip` | Windows without installing: unpack and run `marsa.exe` |
 | `marsa-macos-universal.dmg` | macOS 11 or later (Apple silicon and Intel): drag Marsa to Applications |
 | `marsa-macos-universal.tar.gz` | macOS command line: unpack and run `marsa/marsa` |
@@ -29,6 +29,12 @@ newer.
 
 The packages are not signed yet. On macOS, open Marsa the first time with
 right-click > Open; on Windows, SmartScreen may ask for confirmation.
+
+On Windows, `marsa.exe` opens the window and `marsa.com`, beside it, is the
+[command line](#the-command-line). In Marsa's folder, `.\marsa ssh admin@10.0.0.5`
+finds the right one by itself. To install without the installer's pages:
+`msiexec /i marsa-windows-x86_64.msi /qn INSTALLFOLDER="D:\Marsa" DESKTOPSHORTCUT=""`
+(both are optional; an empty `DESKTOPSHORTCUT` means no shortcut).
 
 To build from source instead: install Rust (stable) and run
 `cargo build --release`; the program is `target/release/marsa`.
