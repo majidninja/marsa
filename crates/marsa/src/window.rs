@@ -82,7 +82,8 @@ pub fn run(runtime: &Handle) -> ExitCode {
         viewport: egui::ViewportBuilder::default()
             .with_title(APP_NAME)
             .with_inner_size([1100.0, 700.0])
-            .with_min_inner_size([480.0, 300.0]),
+            .with_min_inner_size([480.0, 300.0])
+            .with_icon(app_icon()),
         ..eframe::NativeOptions::default()
     };
     let runtime = runtime.clone();
@@ -105,6 +106,13 @@ pub fn run(runtime: &Handle) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Marsa's icon for the title bar and the task switcher; without one, eframe
+/// shows egui's.
+fn app_icon() -> egui::IconData {
+    const PNG: &[u8] = include_bytes!("../../../packaging/marsa-128.png");
+    eframe::icon_data::from_png_bytes(PNG).unwrap_or_default()
 }
 
 impl App {
@@ -5185,6 +5193,12 @@ fn encode_paste(text: &str, bracketed: bool) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_icon_is_readable() {
+        let icon = super::app_icon();
+        assert_eq!((icon.width, icon.height), (128, 128));
+    }
 
     #[test]
     fn grid_size_counts_whole_cells_and_never_zero() {

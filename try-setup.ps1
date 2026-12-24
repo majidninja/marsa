@@ -64,6 +64,14 @@ $titles = $A::RootElement.FindAll($T::Children, $cond) | % { "$($_.Current.Class
 $titles | Write-Host
 $new = @(Get-Process conhost, OpenConsole, WindowsTerminal -ErrorAction SilentlyContinue | ? { $_.Id -notin $before })
 "new console processes: $($new.Count) $($new.Name)" | Write-Host
+# A local shell in a tab: New tab is the first button of the toolbar after Sessions.
+$w = $A::RootElement.FindAll($T::Children, $cond) | ? { $_.Current.Name -eq 'Marsa' } | Select-Object -First 1
+$q = $w.Current.BoundingRectangle; [U]::SetForegroundWindow([IntPtr]$w.Current.NativeWindowHandle) | Out-Null
+[U]::SetCursorPos([int]$q.X + 165, [int]$q.Y + 80) | Out-Null; Start-Sleep 1
+[U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 100; [U]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 6
+[Windows.Forms.SendKeys]::SendWait('echo shell-works{ENTER}'); Start-Sleep 3; Shot '6b-shell'
+"windows with a shell open:" | Write-Host
+$A::RootElement.FindAll($T::Children, $cond) | % { "  $($_.Current.ClassName) | $($_.Current.Name) | $((Get-Process -Id $_.Current.ProcessId).Name)" } | Write-Host
 $m = Get-Process marsa -ErrorAction SilentlyContinue; "marsa running: $([bool]$m)" | Write-Host
 $m | Stop-Process -Force; Start-Sleep 1
 
