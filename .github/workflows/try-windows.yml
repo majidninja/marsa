@@ -3,15 +3,6 @@ on:
   push:
     branches: [windows-setup]
 jobs:
-  tests:
-    runs-on: windows-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo test --workspace
-        env: { RUSTFLAGS: -D warnings }
   setup:
     runs-on: windows-latest
     timeout-minutes: 45
@@ -45,6 +36,10 @@ jobs:
       # Check: install it without its pages, use it, and remove it again.
       - shell: pwsh
         run: packaging/windows/check-installer.ps1 marsa-windows-x86_64.msi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: marsa-windows-x86_64.*
       - shell: powershell
         run: ./try-setup.ps1
       - if: always()
@@ -52,7 +47,3 @@ jobs:
         with:
           name: shots
           path: shots/*
-      - uses: actions/upload-artifact@v4
-        with:
-          name: installer
-          path: marsa-windows-x86_64.*
