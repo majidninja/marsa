@@ -24,6 +24,9 @@ Each release on the project's GitHub page has these files:
 | `marsa-macos-universal.tar.gz` | macOS command line: unpack and run `marsa/marsa` |
 | `SHA256SUMS` | Checksums of the files above (`sha256sum -c SHA256SUMS`) |
 
+The Linux files need glibc 2.35 or later: Ubuntu 22.04, Debian 12, RHEL 10 or
+newer.
+
 The packages are not signed yet. On macOS, open Marsa the first time with
 right-click > Open; on Windows, SmartScreen may ask for confirmation.
 

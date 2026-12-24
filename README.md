@@ -85,10 +85,11 @@ silently. The check for new versions is off until you turn it on.
 | **Windows** | [Installer (.msi)](https://github.com/majidninja/marsa/releases/latest/download/marsa-windows-x86_64.msi) · [Portable (.zip)](https://github.com/majidninja/marsa/releases/latest/download/marsa-windows-x86_64.zip) |
 | **macOS 11+** | [Apple silicon and Intel (.dmg)](https://github.com/majidninja/marsa/releases/latest/download/marsa-macos-universal.dmg) |
 | **Debian, Ubuntu** | [.deb](https://github.com/majidninja/marsa/releases/latest/download/marsa-linux-x86_64.deb) |
-| **Fedora, RHEL, openSUSE** | [.rpm](https://github.com/majidninja/marsa/releases/latest/download/marsa-linux-x86_64.rpm) |
-| **Any Linux** | [AppImage](https://github.com/majidninja/marsa/releases/latest/download/marsa-linux-x86_64.AppImage) · [.tar.gz](https://github.com/majidninja/marsa/releases/latest/download/marsa-linux-x86_64.tar.gz) |
+| **Fedora, RHEL 10, openSUSE** | [.rpm](https://github.com/majidninja/marsa/releases/latest/download/marsa-linux-x86_64.rpm) |
+| **Other Linux** | [AppImage](https://github.com/majidninja/marsa/releases/latest/download/marsa-linux-x86_64.AppImage) · [.tar.gz](https://github.com/majidninja/marsa/releases/latest/download/marsa-linux-x86_64.tar.gz) |
 
-Linux and Windows builds are for x86_64. The packages are not signed yet: on
+Linux and Windows builds are for x86_64. On Linux, Marsa needs glibc 2.35 or later
+(Ubuntu 22.04, Debian 12, RHEL 10 or newer). The packages are not signed yet: on
 macOS, open Marsa the first time with right-click > Open; on Windows, SmartScreen
 may ask for confirmation. More in the [manual](docs/manual.md#installing).
 

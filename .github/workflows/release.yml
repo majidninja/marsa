@@ -15,13 +15,21 @@ env:
 
 jobs:
   linux:
-    runs-on: ubuntu-latest
+    # An old system on purpose: a program built here needs at least this glibc
+    # (2.35), so `ubuntu-latest` would shut out most installed systems.
+    runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --locked -p marsa
+      # Check: the newest glibc the program asks for is 2.35 or older.
+      - run: |
+          newest=$(objdump -T target/release/marsa | grep -oE 'GLIBC_[0-9.]+' | sed 's/GLIBC_//' | sort -V | tail -1)
+          echo "needs glibc $newest"
+          test -n "$newest"
+          test "$(printf '%s\n' "$newest" 2.35 | sort -V | tail -1)" = 2.35
       - run: |
           mkdir -p dist/marsa
           cp target/release/marsa LICENSE THIRD-PARTY-LICENSES.txt README.md dist/marsa/
