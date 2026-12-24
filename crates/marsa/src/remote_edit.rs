@@ -167,9 +167,12 @@ fn opener(path: &Path) -> std::process::Command {
 
 #[cfg(windows)]
 fn opener(path: &Path) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    // Without this flag (CREATE_NO_WINDOW) cmd shows a terminal for a moment.
+    const NO_WINDOW: u32 = 0x0800_0000;
     // `start` is built into cmd; its first quoted argument is a window title.
     let mut command = std::process::Command::new("cmd");
-    command.args(["/C", "start", ""]).arg(path);
+    command.args(["/C", "start", ""]).arg(path).creation_flags(NO_WINDOW);
     command
 }
 

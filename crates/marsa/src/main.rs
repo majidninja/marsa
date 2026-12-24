@@ -1,6 +1,12 @@
 //! Marsa: with no arguments it opens the window, with arguments it is the
 //! command line.
 
+// On Windows a console program gets a terminal window of its own when it is
+// started from the desktop. Released builds are therefore window programs, and
+// `marsa.com` beside them, the same program marked as a console one
+// (packaging/windows/console-copy.ps1), is the command line.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use std::io::{BufRead, Write};
 use std::process::ExitCode;
 use std::time::{Duration, SystemTime};

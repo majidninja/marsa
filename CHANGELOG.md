@@ -3,6 +3,14 @@
 All notable changes to Marsa are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## v0.2.1 (2026-12-24)
+
+- Windows: Marsa opens without a terminal window behind it. The command line is
+  `marsa.com`, beside `marsa.exe`; typing `marsa` in a terminal finds it.
+- Windows: the installer has pages: it asks for the folder and whether to put a
+  shortcut on the desktop. An update keeps both choices.
+- The window has Marsa's own icon in its title bar.
+
 ## v0.2.0 (2026-12-24)
 
 - New session window in pages (General, Connection, Forwarding, Terminal,
