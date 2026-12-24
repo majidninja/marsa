@@ -1,0 +1,1595 @@
+//! Pictures of the window drawn offscreen, so the GUI can be looked at on a
+//! machine without a display (a software Vulkan such as lavapipe is enough).
+//!
+//! Skipped unless `MARSA_SCREENSHOTS` names a folder for the PNGs; run it with
+//! `scripts/screenshots.sh`, which also points the profile file at the
+//! sample sessions in `crates/marsa/screenshots/config`.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use eframe::egui::{self, Key};
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use marsa_core::appearance::{Colors, CursorShape, ThemeChoice};
+use marsa_core::colorize::Kind;
+
+use crate::palette::{Command, Palette};
+use crate::sftp_hosts::Hosts;
+use crate::sftp_view::SftpView;
+use crate::style::icon;
+use crate::window::App;
+
+/// Window size of the pictures, in points.
+const SIZE: [f32; 2] = [1280.0, 800.0];
+
+/// Let the shell print its prompt and the app draw a few frames.
+fn settle(harness: &mut Harness<'_, App>) {
+    for _ in 0..5 {
+        harness.run_steps(4);
+        std::thread::sleep(Duration::from_millis(150));
+    }
+    harness.run_steps(4);
+}
+
+fn save(harness: &mut Harness<'_, App>, dir: &Path, name: &str) {
+    let image = harness.render().expect("render the window");
+    let path = dir.join(format!("{name}.png"));
+    image.save(&path).expect("write the picture");
+    eprintln!("wrote {}", path.display());
+}
+
+#[test]
+#[ignore = "draws the window on a GPU; run by scripts/screenshots.sh"]
+fn screenshots() {
+    let Some(dir) = std::env::var_os("MARSA_SCREENSHOTS").map(PathBuf::from) else {
+        eprintln!("MARSA_SCREENSHOTS is not set: no pictures taken");
+        return;
+    };
+    std::fs::create_dir_all(&dir).expect("create the picture folder");
+    let runtime = tokio::runtime::Runtime::new().expect("start tokio");
+    let handle = runtime.handle().clone();
+    let mut harness = Harness::builder()
+        .with_size(SIZE)
+        .wgpu()
+        .build_eframe(|cc| App::create(cc, handle).expect("start the app"));
+    let ctx = harness.ctx.clone();
+
+    settle(&mut harness);
+    save(&mut harness, &dir, "01-home");
+
+    harness.state_mut().appearance.theme = ThemeChoice::Light;
+    settle(&mut harness);
+    save(&mut harness, &dir, "02-home-light");
+    harness.state_mut().appearance.theme = ThemeChoice::Dark;
+
+    for _ in 0..3 {
+        harness.state_mut().run_command(&ctx, Command::NewTab);
+    }
+    settle(&mut harness);
+    save(&mut harness, &dir, "03-tabs");
+
+    // Arabic, Persian and Hebrew in the shell: letters (not boxes), joined,
+    // right to left, between Latin text.
+    let tab = harness.state_mut().tabs.current_mut().and_then(|tab| tab.item.focused_mut());
+    if let Some(term) = tab {
+        term.pane.send("echo 'مرحبا بالعالم - سلام دنیا - שלום עולם' ok; printf 'العربية\\n'\r");
+        // Numbers inside right-to-left text keep their order: 2026, 3.5, 50%.
+        term.pane.send("echo 'سنة 2026 رقم 3.5 - בשנת 2026 עלה 50% ' end\r");
+    }
+    settle(&mut harness);
+    save(&mut harness, &dir, "03b-arabic");
+
+    // Arabic typed at the prompt (not run): the cursor sits left of the
+    // last letter, where the next one appears. Ctrl+U clears the line after.
+    let tab = harness.state_mut().tabs.current_mut().and_then(|tab| tab.item.focused_mut());
+    if let Some(term) = tab {
+        term.pane.send("echo سلام عليكم");
+    }
+    settle(&mut harness);
+    save(&mut harness, &dir, "03c-arabic-cursor");
+    let tab = harness.state_mut().tabs.current_mut().and_then(|tab| tab.item.focused_mut());
+    if let Some(term) = tab {
+        term.pane.send("\u{15}");
+    }
+    settle(&mut harness);
+
+    // Cursor shapes a program asks for (DECSCUSR): a bar, then an underline,
+    // each with a command typed but not run; the block comes back after.
+    for (n, name) in [(6, "03c2-cursor-bar"), (4, "03c3-cursor-underline")] {
+        let tab = harness.state_mut().tabs.current_mut().and_then(|tab| tab.item.focused_mut());
+        if let Some(term) = tab {
+            term.pane.send(format!("clear; printf '\\033[{n} q'\recho cursor"));
+        }
+        settle(&mut harness);
+        save(&mut harness, &dir, name);
+        let tab = harness.state_mut().tabs.current_mut().and_then(|tab| tab.item.focused_mut());
+        if let Some(term) = tab {
+            term.pane.send("\u{15}");
+        }
+    }
+    // Back to no choice of the program's: the settings' shape (an underline
+    // here) is drawn.
+    harness.state_mut().appearance.cursor = CursorShape::Underline;
+    let tab = harness.state_mut().tabs.current_mut().and_then(|tab| tab.item.focused_mut());
+    if let Some(term) = tab {
+        term.pane.send("clear; printf '\\033[0 q'\recho setting");
+    }
+    settle(&mut harness);
+    save(&mut harness, &dir, "03c4-cursor-setting");
+    harness.state_mut().appearance.cursor = CursorShape::Block;
+    let tab = harness.state_mut().tabs.current_mut().and_then(|tab| tab.item.focused_mut());
+    if let Some(term) = tab {
+        term.pane.send("\u{15}");
+    }
+    settle(&mut harness);
+
+    // Each built-in colour scheme: the 16 colours as text and as
+    // backgrounds, and plain output coloured by Marsa.
+    let tab = harness.state_mut().tabs.current_mut().and_then(|tab| tab.item.focused_mut());
+    if let Some(term) = tab {
+        term.pane.send(
+            "clear; for b in 3 9; do for c in 0 1 2 3 4 5 6 7; do \
+             printf '\\033[%s%sm color%s%s \\033[0m' $b $c $b $c; done; echo; done; \
+             for b in 4 10; do for c in 0 1 2 3 4 5 6 7; do \
+             printf '\\033[%s%sm  bg%s%s  \\033[0m' $b $c $b $c; done; echo; done; \
+             printf '\\033[1mbold\\033[0m \\033[2mdim\\033[0m \\033[4munderline\\033[0m\\n'; \
+             echo 'GET /api 200 OK 12ms from 10.0.0.7, error: 3 failed in /var/log/app.log'\r",
+        );
+    }
+    settle(&mut harness);
+    for colors in Colors::ALL {
+        harness.state_mut().appearance.colors = colors;
+        settle(&mut harness);
+        let name = colors.name().to_lowercase().replace(' ', "-");
+        save(&mut harness, &dir, &format!("33-scheme-{name}"));
+    }
+    harness.state_mut().appearance.colors = Colors::Marsa;
+    // A user scheme (imported from an iTerm2 file) chosen instead; kept in
+    // memory only.
+    let text = include_str!("../../screenshots/harbour.itermcolors");
+    let harbour = marsa_core::scheme::from_itermcolors("Harbour", text).expect("sample scheme");
+    harness.state_mut().appearance.schemes = vec![harbour];
+    harness.state_mut().appearance.custom_colors = Some("Harbour".into());
+    settle(&mut harness);
+    save(&mut harness, &dir, "33-scheme-user");
+    harness.state_mut().appearance.custom_colors = None;
+    harness.state_mut().appearance.schemes.clear();
+    settle(&mut harness);
+
+    // Box drawing and blocks are drawn as shapes: borders join, bars touch.
+    let tab = harness.state_mut().tabs.current_mut().and_then(|tab| tab.item.focused_mut());
+    if let Some(term) = tab {
+        term.pane.send(
+            "clear; printf '%s\\n' '┌─ cpu ──┬───────┐ ┏━━━┓' '│▁▂▃▄▅▆▇█│░▒▓█▌▐▀│ ┃ ╋ ┃' \
+             '├────────┼───────┤ ┣━━━┫' '│▖▗▘▙▚▛▜▝│▞▟ ╼╾╽╿│ ┗━━━┛' '└────────┴───────┘' \
+             '╔══╦══╗ ╭──╮ ┄┄┅┅ ╱╲╳ ⣀⣠⣤⣴⣶⣾⣿' '║  ║  ║ │  │ ┈┈┉┉ ┆┇┊┋ ⠁⠂⠄⡀⢀⠠⠐⠈' \
+             '╠══╬══╣ ╰──╯ ╌╌╍╍ ╎╏ ╒═╤═╕ ╓─╥─╖' '╚══╩══╝ ╞═╪═╡ ╟─╫─╢ ╘═╧═╛ ╙─╨─╜'; ",
+        );
+        // Powerline separators as octal bytes: the shell's line editor shows
+        // private-use characters typed at the prompt as `?`.
+        let pl = |code: u32| {
+            let c = char::from_u32(code).unwrap_or(' ');
+            c.to_string().bytes().map(|b| format!("\\{b:03o}")).collect::<String>()
+        };
+        term.pane.send(format!(
+            "printf '\\033[44;97m marsa \\033[34;42m{}\\033[30m ~/src \\033[32;49m{}\\033[0m \
+             {} {} \\033[35m{}\\033[45;97m tag \\033[49;35m{}\\033[0m {}{} {}{} {}{}\\n\
+             emoji: {}{}{}{} ok\\n'\r",
+            pl(0xe0b0),
+            pl(0xe0b0),
+            pl(0xe0b1),
+            pl(0xe0b3),
+            pl(0xe0b6),
+            pl(0xe0b4),
+            pl(0xe0b8),
+            pl(0xe0ba),
+            pl(0xe0bc),
+            pl(0xe0be),
+            pl(0xe0b9),
+            pl(0xe0bb),
+            pl(0x1f600),
+            pl(0x1f680),
+            pl(0x2705),
+            pl(0x1f427),
+        ));
+    }
+    settle(&mut harness);
+    save(&mut harness, &dir, "03d-box-drawing");
+
+    // Links: with Ctrl (Cmd) held the address under the pointer is
+    // underlined, here one wrapped over two rows (not clicked: that would
+    // start a browser).
+    let tab = harness.state_mut().tabs.current_mut().and_then(|tab| tab.item.focused_mut());
+    if let Some(term) = tab {
+        term.pane.send(
+            "clear; printf '%s\\n' 'Docs: https://marsa.example.org/manual#links (Ctrl+click)' \
+             'mailto:support@example.org, file:///etc/hosts' \
+             \"Long: https://downloads.example.org/marsa/releases/v0.1.0/$(printf 'x%.0s' \
+             {1..150})/marsa-x86_64.AppImage.\"\r",
+        );
+    }
+    settle(&mut harness);
+    harness.input_mut().modifiers = egui::Modifiers::COMMAND;
+    harness.hover_at(egui::pos2(700.0, 140.0));
+    settle(&mut harness);
+    let link = harness
+        .state_mut()
+        .tabs
+        .current_mut()
+        .and_then(|tab| tab.item.focused_mut())
+        .and_then(|term| term.link.clone());
+    save(&mut harness, &dir, "03e-links");
+    harness.input_mut().modifiers = egui::Modifiers::NONE;
+    let url = link.map(|link| link.url).unwrap_or_default();
+    assert!(url.ends_with("marsa-x86_64.AppImage"), "no link under the pointer: {url:?}");
+
+    // A hyperlink the program set (OSC 8): pointed at without Ctrl, its
+    // address shows in the status bar and nothing is underlined.
+    let tab = harness.state_mut().tabs.current_mut().and_then(|tab| tab.item.focused_mut());
+    if let Some(term) = tab {
+        term.pane.send(
+            "clear; printf 'build: \\033]8;;https://ci.example.org/runs/4711\\033\\\\run 4711\
+             \\033]8;;\\033\\\\ passed\\n'\r",
+        );
+    }
+    settle(&mut harness);
+    harness.hover_at(egui::pos2(330.0, 110.0));
+    settle(&mut harness);
+    save(&mut harness, &dir, "03f-hyperlink");
+    harness.hover_at(egui::pos2(700.0, 300.0));
+    settle(&mut harness);
+
+    harness.get_by_label("Session").click();
+    settle(&mut harness);
+    save(&mut harness, &dir, "04-menu-session");
+    // With one menu open, pointing at another title opens it (no click).
+    let view = harness.get_by_label("View").rect().center();
+    harness.hover_at(view);
+    settle(&mut harness);
+    save(&mut harness, &dir, "05-menu-view");
+    let opened = harness.query_by_label_contains("Split pane side by side").is_some();
+    assert!(opened, "View opened on hover");
+    assert!(harness.query_by_label_contains("Marsa settings").is_none(), "not in View");
+    let edit = harness.get_by_label("Edit").rect().center();
+    harness.hover_at(edit);
+    settle(&mut harness);
+    assert!(harness.query_by_label_contains("Marsa settings").is_some(), "in the Edit menu");
+    save(&mut harness, &dir, "05b-menu-edit");
+    harness.key_press(Key::Escape);
+    settle(&mut harness);
+
+    harness.state_mut().run_command(&ctx, Command::NewProfile);
+    settle(&mut harness);
+    save(&mut harness, &dir, "06-new-session");
+    harness.state_mut().form = None;
+
+    harness.state_mut().run_command(&ctx, Command::Appearance);
+    settle(&mut harness);
+    save(&mut harness, &dir, "07-settings");
+    harness.get_by_label_contains("Appearance").click();
+    settle(&mut harness);
+    assert!(harness.query_by_label("Font file").is_some(), "the Appearance page opened");
+    save(&mut harness, &dir, "07b-settings-appearance");
+    harness.get_by_label("Bar").click();
+    harness.get_by_label("Blink").click();
+    settle(&mut harness);
+    let form = &harness.state().appearance_window.as_ref().unwrap().0;
+    assert_eq!((form.cursor, form.cursor_blink), (CursorShape::Bar, true), "cursor chosen");
+    // An imported scheme file, as the file dialog's reader hands it over:
+    // added, chosen, shown with a Delete button that takes it out again.
+    let text = include_str!("../../screenshots/harbour.itermcolors");
+    let harbour = marsa_core::scheme::from_itermcolors("Harbour", text).expect("sample scheme");
+    harness.state().scheme_read.0.send(Ok(vec![harbour])).expect("send");
+    settle(&mut harness);
+    let form = &harness.state().appearance_window.as_ref().unwrap().0;
+    assert_eq!(form.custom_colors.as_deref(), Some("Harbour"), "imported and chosen");
+    save(&mut harness, &dir, "07c-settings-scheme");
+    harness.get_by_label_contains("Delete \"Harbour\"").click();
+    settle(&mut harness);
+    let form = &harness.state().appearance_window.as_ref().unwrap().0;
+    assert!(form.schemes.is_empty() && form.custom_colors.is_none(), "deleted");
+    // Not saved through the form (Save writes the sample profile file).
+    harness.state_mut().appearance_window = None;
+
+    harness.state_mut().palette = Some(Palette::new());
+    settle(&mut harness);
+    save(&mut harness, &dir, "08-palette");
+    harness.state_mut().palette = None;
+
+    harness.state_mut().run_command(&ctx, Command::SplitSideBySide);
+    settle(&mut harness);
+    save(&mut harness, &dir, "09-split");
+
+    harness.state_mut().appearance.theme = ThemeChoice::Light;
+    settle(&mut harness);
+    save(&mut harness, &dir, "10-split-light");
+    harness.state_mut().appearance.theme = ThemeChoice::Dark;
+
+    // More tabs than fit: the newest is scrolled into view.
+    for _ in 0..12 {
+        harness.state_mut().run_command(&ctx, Command::NewTab);
+    }
+    settle(&mut harness);
+    save(&mut harness, &dir, "11-many-tabs");
+    harness.get_by_label(icon::CARET_DOWN).click();
+    settle(&mut harness);
+    save(&mut harness, &dir, "12-all-tabs");
+    harness.key_press(Key::Escape);
+
+    // The SFTP panel of the focused pane, on an in-memory server, with
+    // three entries selected (a Shift+click range and a Ctrl+click).
+    let sftp = runtime.block_on(async {
+        let sftp = marsa_core::sftp::test_client().await;
+        for dir in ["/www", "/www/css", "/logs", "/backups"] {
+            sftp.mkdir(dir).await.unwrap();
+        }
+        let files: [(&str, usize); 6] = [
+            ("/.bashrc", 220),
+            ("/www/index.html", 2_400),
+            ("/notes.txt", 812),
+            ("/deploy.sh", 1_930),
+            ("/db-dump.sql.gz", 4_800_000),
+            ("/config.yaml", 3_100),
+        ];
+        for (path, size) in files {
+            sftp.write(path, &vec![b'x'; size]).await.unwrap();
+        }
+        sftp
+    });
+    let id = harness.state().tabs.current().and_then(|tab| tab.item.focused()).unwrap().id;
+    let opening = async move { Ok(sftp) };
+    let view = SftpView::opening(runtime.handle(), "deploy@web1".into(), opening, || {});
+    let asker = harness.state().asker.clone();
+    let hosts = Hosts::new(view, None, runtime.handle(), asker, || {});
+    harness.state_mut().sftp.insert(id, hosts);
+    settle(&mut harness);
+    if let Some(view) = harness.state_mut().sftp.get_mut(&id).map(Hosts::shown_mut) {
+        let browser = view.browser_mut();
+        browser.click(2, false, false);
+        browser.click(4, false, true);
+        browser.click(6, true, false);
+    }
+    settle(&mut harness);
+    save(&mut harness, &dir, "13-sftp");
+
+    // Files dragged over the window: where they go is shown over the panel.
+    harness.input_mut().hovered_files.push(egui::HoveredFile::default());
+    harness.step();
+    save(&mut harness, &dir, "13c-sftp-drop-target");
+    harness.input_mut().hovered_files.clear();
+    settle(&mut harness);
+
+    // `ssh` typed in the pane went on to a second server: both in the panel.
+    let further = runtime.block_on(async {
+        let sftp = marsa_core::sftp::test_client().await;
+        sftp.mkdir("/pgdata").await.unwrap();
+        sftp.write("/postgresql.conf", &[b'x'; 900]).await.unwrap();
+        sftp
+    });
+    let opening = async move { Ok(further) };
+    let view = SftpView::opening(runtime.handle(), "ada@db1".into(), opening, || {});
+    let before = harness.state_mut().sftp.remove(&id).unwrap();
+    let asker = harness.state().asker.clone();
+    let own =
+        SftpView::opening(runtime.handle(), "deploy@web1".into(), std::future::pending(), || {});
+    let mut hosts = Hosts::new(own, None, runtime.handle(), asker, || {});
+    hosts.add_for_test(view);
+    harness.state_mut().sftp.insert(id, hosts);
+    settle(&mut harness);
+    save(&mut harness, &dir, "13b-sftp-hosts");
+    harness.state_mut().sftp.insert(id, before);
+    settle(&mut harness);
+
+    // A press on one row dragged down over others: the band and the rows
+    // it passed over, before the button is released.
+    let from = harness.get_by_label("logs").rect().left_center() + egui::vec2(40.0, 0.0);
+    let to = harness.get_by_label("deploy.sh").rect().center() + egui::vec2(30.0, 4.0);
+    harness.hover_at(from);
+    harness.run_steps(2);
+    harness.drag_at(from);
+    harness.run_steps(2);
+    for step in 1..=4 {
+        harness.hover_at(from + (to - from) * (step as f32 / 4.0));
+        harness.run_steps(2);
+    }
+    save(&mut harness, &dir, "14-sftp-drag");
+    harness.drop_at(to);
+    harness.run_steps(2);
+
+    // A press on a selected row away from its name selects too (only a
+    // press on the icon or name moves the selection).
+    let from = harness.get_by_label("www").rect().center() + egui::vec2(60.0, 0.0);
+    let to = harness.get_by_label("backups").rect().center() + egui::vec2(20.0, -4.0);
+    harness.hover_at(from);
+    harness.run_steps(2);
+    harness.drag_at(from);
+    harness.run_steps(2);
+    for step in 1..=4 {
+        harness.hover_at(from + (to - from) * (step as f32 / 4.0));
+        harness.run_steps(2);
+    }
+    save(&mut harness, &dir, "14b-sftp-drag-from-selected");
+    harness.drop_at(to);
+    harness.run_steps(2);
+    if let Some(view) = harness.state_mut().sftp.get_mut(&id).map(Hosts::shown_mut) {
+        let browser = view.browser_mut();
+        let names: Vec<&str> =
+            browser.selected.iter().map(|&i| browser.entries[i].name.as_str()).collect();
+        assert_eq!(names, ["backups", "logs", "www"], "the band selected the rows passed");
+    }
+
+    // A click on a row's check box adds it without Ctrl; hovering another
+    // row shows its empty box.
+    let tick = harness.get_by_label("notes.txt").rect().left_center() + egui::vec2(8.0, 0.0);
+    harness.hover_at(tick);
+    harness.run_steps(2);
+    harness.drag_at(tick);
+    harness.run_steps(1);
+    harness.drop_at(tick);
+    harness.run_steps(2);
+    let backups = harness.get_by_label("backups").rect().center();
+    harness.hover_at(backups);
+    harness.run_steps(2);
+    save(&mut harness, &dir, "15-sftp-ticked");
+
+    // With the pointer over the list, keys move the selection: Esc clears,
+    // Down twice, Shift+Down extends (the terminal gets none of them).
+    for key in [Key::Escape, Key::ArrowDown, Key::ArrowDown] {
+        harness.key_press(key);
+        harness.run_steps(2);
+    }
+    harness.key_press_modifiers(egui::Modifiers::SHIFT, Key::ArrowDown);
+    settle(&mut harness);
+    save(&mut harness, &dir, "16-sftp-keys");
+
+    // Sorted by size, largest first, hidden files shown, a row's tooltip.
+    harness.get_by_label("Size").click();
+    harness.run_steps(2);
+    harness.get_by_label("Size").click();
+    harness.run_steps(2);
+    harness.get_by_label(icon::EYE_SLASH).click();
+    settle(&mut harness);
+    let row = harness.get_by_label("deploy.sh").rect().center();
+    harness.hover_at(row);
+    settle(&mut harness);
+    save(&mut harness, &dir, "17-sftp-sorted");
+
+    // Uploading two files that are on the server already (and one that is
+    // not): the panel asks what to do with the first, for both if ticked.
+    let local = std::env::temp_dir().join(format!("marsa-shot-upload-{}", std::process::id()));
+    std::fs::create_dir_all(&local).unwrap();
+    let names = ["notes.txt", "deploy.sh", "new.txt"];
+    for name in names {
+        std::fs::write(local.join(name), b"new").unwrap();
+    }
+    harness.hover_at(egui::pos2(600.0, 400.0));
+    if let Some(view) = harness.state_mut().sftp.get_mut(&id).map(Hosts::shown_mut) {
+        view.upload_for_test(names.iter().map(|name| local.join(name)).collect());
+    }
+    for _ in 0..50 {
+        harness.run_steps(1);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    settle(&mut harness);
+    save(&mut harness, &dir, "18-sftp-exists");
+    std::fs::remove_dir_all(&local).unwrap();
+
+    // Two selected files dragged by a name onto a folder row: the folder is outlined
+    // and a note follows the pointer; on release the panel asks.
+    harness.get_by_label("Skip").click();
+    harness.run_steps(2);
+    harness.get_by_label("Skip").click();
+    settle(&mut harness);
+    if let Some(view) = harness.state_mut().sftp.get_mut(&id).map(Hosts::shown_mut) {
+        let browser = view.browser_mut();
+        let at = |name: &str| browser.entries.iter().position(|e| e.name == name).unwrap();
+        let (notes, deploy) = (at("notes.txt"), at("deploy.sh"));
+        browser.click(notes, false, false);
+        browser.click(deploy, true, false);
+    }
+    settle(&mut harness);
+    let from = harness.get_by_label("deploy.sh").rect().left_center() + egui::vec2(60.0, 0.0);
+    let to = harness.get_by_label("backups").rect().center();
+    harness.hover_at(from);
+    harness.run_steps(2);
+    harness.drag_at(from);
+    harness.run_steps(2);
+    for step in 1..=4 {
+        harness.hover_at(from + (to - from) * (step as f32 / 4.0));
+        harness.run_steps(2);
+    }
+    save(&mut harness, &dir, "19-sftp-move");
+    harness.drop_at(to);
+    settle(&mut harness);
+    harness.hover_at(egui::pos2(600.0, 400.0));
+    settle(&mut harness);
+    save(&mut harness, &dir, "20-sftp-move-ask");
+    harness.get_by_label("Cancel").click();
+    settle(&mut harness);
+
+    // A folder's right-click menu in the session tree, "Delete folder" open.
+    harness.get_by_label("Web").click_secondary();
+    settle(&mut harness);
+    let delete = harness.get_by_label_contains("Delete folder").rect().center();
+    harness.hover_at(delete);
+    settle(&mut harness);
+    save(&mut harness, &dir, "21-tree-folder-menu");
+    harness.key_press(Key::Escape);
+    settle(&mut harness);
+
+    // Right-click on the empty part of the tree: New session, New folder
+    // with its name field (nothing is made: that would write the sample
+    // profiles).
+    let at = egui::pos2(120.0, 700.0);
+    harness.hover_at(at);
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run_steps(1);
+    }
+    settle(&mut harness);
+    assert!(egui::Popup::is_any_open(&harness.ctx), "the tree menu did not open");
+    let folder = harness.get_by_label_contains("New folder").rect().center();
+    harness.hover_at(folder);
+    settle(&mut harness);
+    save(&mut harness, &dir, "21b-tree-blank-menu");
+    harness.key_press(Key::Escape);
+    settle(&mut harness);
+
+    // A profile dragged over another folder: the folder is outlined and a
+    // note follows the pointer. Released over the terminal (no drop: that
+    // would write the sample profiles).
+    let from = harness.get_by_label("web-2").rect().center();
+    let to = harness.get_by_label("Lab").rect().center();
+    harness.hover_at(from);
+    harness.run_steps(2);
+    harness.drag_at(from);
+    harness.run_steps(2);
+    for step in 1..=4 {
+        harness.hover_at(from + (to - from) * (step as f32 / 4.0));
+        harness.run_steps(2);
+    }
+    save(&mut harness, &dir, "22-tree-drag");
+    harness.hover_at(egui::pos2(600.0, 400.0));
+    harness.run_steps(2);
+    harness.drop_at(egui::pos2(600.0, 400.0));
+    settle(&mut harness);
+
+    // One click on a session selects it; a double click opens it.
+    let tabs = harness.state().tabs.len();
+    harness.get_by_label("web-1").click();
+    settle(&mut harness);
+    save(&mut harness, &dir, "22b-tree-selected");
+    assert_eq!(harness.state().tabs.len(), tabs, "one click opens nothing");
+
+    // A new SSH profile: no key file until "Use a key file" is ticked.
+    let mut form = crate::profile_form::Form::new("Production");
+    (form.name, form.host, form.user) = ("web-3".into(), "web-3.test".into(), "deploy".into());
+    harness.state_mut().form = Some((form, None));
+    settle(&mut harness);
+    save(&mut harness, &dir, "23a-form-ssh");
+    harness.get_by_label("Use a key file").click();
+    settle(&mut harness);
+    save(&mut harness, &dir, "23b-form-ssh-key");
+    // The other pages, some with settings: dots in the side bar.
+    let (form, _) = harness.state_mut().form.as_mut().unwrap();
+    form.tunnels = "-L 8080:db:5432\n-D 1080".into();
+    form.jump = "ops@bastion".into();
+    form.expect.push(crate::expect_edit::Row { on: "login: ".into(), ..Default::default() });
+    form.snippets.push(Default::default());
+    for (glyph, page) in [
+        (icon::PATH, "Connection"),
+        (icon::ARROWS_LEFT_RIGHT, "Forwarding"),
+        (icon::TERMINAL_WINDOW, "Terminal"),
+        (icon::ROBOT, "Automation"),
+    ] {
+        let label = format!("{glyph}  {page}");
+        harness.query_all_by_label(&label).last().unwrap().click();
+        settle(&mut harness);
+        save(&mut harness, &dir, &format!("23c-form-{}", page.to_lowercase()));
+    }
+    // A mistake opens the page it is on.
+    let (form, _) = harness.state_mut().form.as_mut().unwrap();
+    form.jump = "a,,b".into();
+    settle(&mut harness);
+    harness.get_by_label("Save").click();
+    settle(&mut harness);
+    let page = harness.state().form.as_ref().map(|(form, _)| form.page);
+    assert_eq!(page, Some(crate::profile_form::Page::Connection));
+    save(&mut harness, &dir, "23d-form-mistake");
+    let form = harness.state().form.as_ref().map(|(form, _)| form.use_key);
+    assert_eq!(form, Some(true), "the box turns the key file on");
+    harness.state_mut().form = None;
+    settle(&mut harness);
+
+    // The profile form's "Test connection" against a loopback listener.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut form = crate::profile_form::Form::new("Lab");
+    form.kind = crate::profile_form::Kind::Tcp;
+    form.name = "bench psu".into();
+    form.host = "127.0.0.1".into();
+    form.port = listener.local_addr().unwrap().port().to_string();
+    harness.state_mut().form = Some((form, None));
+    settle(&mut harness);
+    harness.get_by_label_contains("Test connection").click();
+    for _ in 0..50 {
+        harness.run_steps(1);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    settle(&mut harness);
+    save(&mut harness, &dir, "23-form-test");
+    drop(listener);
+
+    // The form's tab colour picker, then a tab and status bar in that colour.
+    // The profile is only in memory and the form is not saved, so the sample
+    // profile file stays as it is.
+    harness.get_by_label("Blue").click();
+    settle(&mut harness);
+    save(&mut harness, &dir, "24-form-tab-colour");
+    harness.state_mut().form = None;
+    let target = marsa_core::Target::Shell { program: None };
+    let mut tinted = marsa_core::Profile::new("tinted", "", target.clone());
+    tinted.color = Some("#3d8bd9".into());
+    harness.state_mut().profiles.push(tinted);
+    let tab = harness.state_mut().tabs.current_mut().and_then(|tab| tab.item.focused_mut());
+    if let Some(term) = tab {
+        term.origin =
+            super::Origin::Profile { name: "tinted".into(), target, reconnect: false, log: None };
+    }
+    settle(&mut harness);
+    save(&mut harness, &dir, "25-tab-colour");
+
+    // Right-click in the pane: the terminal menu, with its Transfer Binary
+    // submenu opened by pointing at it. The prompt's user name is selected,
+    // so Copy and the highlight dots are on (none is clicked: a dot saves
+    // the profile file).
+    let right_click = |harness: &mut Harness<'_, App>, at: egui::Pos2| {
+        harness.hover_at(at);
+        for pressed in [true, false] {
+            harness.event(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+            harness.run_steps(1);
+        }
+        settle(harness);
+    };
+    // With "right click pastes" on, a plain right click opens no menu.
+    harness.state_mut().appearance.right_click_paste = true;
+    right_click(&mut harness, egui::pos2(700.0, 300.0));
+    assert!(!egui::Popup::is_any_open(&harness.ctx), "right click paste opened the menu");
+    harness.state_mut().appearance.right_click_paste = false;
+
+    let tab = harness.state_mut().tabs.current_mut().and_then(|tab| tab.item.focused_mut());
+    if let Some(term) = tab {
+        term.pane.with_screen_mut(|screen| {
+            screen.start_selection(marsa_term::SelectionKind::Simple, 1, 0, false);
+            screen.extend_selection(9, 0, true);
+        });
+    }
+    let at = egui::pos2(700.0, 300.0);
+    harness.hover_at(at);
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run_steps(1);
+    }
+    settle(&mut harness);
+    assert!(egui::Popup::is_any_open(&harness.ctx), "the terminal menu did not open");
+    let transfer = harness.get_by_label_contains("Transfer Binary").rect().center();
+    harness.hover_at(transfer);
+    settle(&mut harness);
+    save(&mut harness, &dir, "26-terminal-menu");
+    let reset = harness.get_by_label_contains("Reset").rect().center();
+    harness.hover_at(reset);
+    settle(&mut harness);
+    save(&mut harness, &dir, "26b-terminal-reset");
+    harness.key_press(egui::Key::Escape);
+    settle(&mut harness);
+}
+
+/// Tab in a terminal is the shell's (completion): it must not move egui's
+/// focus to a menu button, which would take every key after it.
+#[test]
+#[ignore = "draws the window on a GPU; run by scripts/screenshots.sh"]
+fn tab_stays_in_the_terminal() {
+    if std::env::var_os("MARSA_SCREENSHOTS").is_none() {
+        return;
+    }
+    let runtime = tokio::runtime::Runtime::new().expect("start tokio");
+    let handle = runtime.handle().clone();
+    let mut harness = Harness::builder()
+        .with_size(SIZE)
+        .wgpu()
+        .build_eframe(|cc| App::create(cc, handle).expect("start the app"));
+    let ctx = harness.ctx.clone();
+    harness.state_mut().run_command(&ctx, Command::NewTab);
+    settle(&mut harness);
+    for _ in 0..3 {
+        harness.key_press(Key::Tab);
+        harness.run_steps(2);
+        assert!(!ctx.wants_keyboard_input(), "Tab moved the focus off the terminal");
+    }
+    harness.key_press_modifiers(egui::Modifiers::SHIFT, Key::Tab);
+    harness.run_steps(2);
+    assert!(!ctx.wants_keyboard_input(), "Shift+Tab moved the focus off the terminal");
+}
+
+/// Ctrl+wheel over a pane makes the terminal text bigger, then smaller,
+/// without scrolling the history; the status bar shows the size and resets it.
+#[test]
+#[ignore = "draws the window on a GPU; run by scripts/screenshots.sh"]
+fn ctrl_wheel_zooms_the_terminal_text() {
+    let Some(dir) = std::env::var_os("MARSA_SCREENSHOTS").map(PathBuf::from) else { return };
+    let runtime = tokio::runtime::Runtime::new().expect("start tokio");
+    let handle = runtime.handle().clone();
+    let mut harness = Harness::builder()
+        .with_size(SIZE)
+        .wgpu()
+        .build_eframe(|cc| App::create(cc, handle).expect("start the app"));
+    let ctx = harness.ctx.clone();
+    harness.state_mut().run_command(&ctx, Command::NewTab);
+    settle(&mut harness);
+    term(&mut harness).pane.send("seq 300; ls -l / | head -20\r");
+    settle(&mut harness);
+    let (points, size) = (harness.state().points, harness.state().size);
+    let center = harness.state().area;
+    let center = egui::pos2(center.x + center.w / 2.0, center.y + center.h / 2.0);
+    harness.hover_at(center);
+    let wheel = |harness: &mut Harness<'_, App>, lines: f32| {
+        let delta = egui::vec2(0.0, lines);
+        let unit = egui::MouseWheelUnit::Line;
+        let modifiers = egui::Modifiers::COMMAND;
+        harness.event_modifiers(egui::Event::MouseWheel { unit, delta, modifiers }, modifiers);
+        settle(harness);
+    };
+    wheel(&mut harness, 3.0);
+    assert_eq!(harness.state().points, points + 3.0, "three notches up, three points");
+    let (cols, rows) = harness.state().size;
+    assert!(cols < size.0 && rows < size.1, "bigger text, fewer cells: {size:?} {cols}x{rows}");
+    let scrolled = term(&mut harness).pane.with_screen(|s| s.display_offset());
+    assert_eq!(scrolled, 0, "the history did not move");
+    save(&mut harness, &dir, "30-zoom");
+    wheel(&mut harness, -5.0);
+    assert_eq!(harness.state().points, points - 2.0);
+    harness.get_by_label_contains(" pt").click();
+    settle(&mut harness);
+    assert_eq!(harness.state().points, points, "the status bar button resets it");
+    assert_eq!(harness.state().size, size);
+    harness.state_mut().run_command(&ctx, Command::ZoomIn);
+    settle(&mut harness);
+    assert_eq!(harness.state().points, points + 1.0);
+}
+
+/// Selecting with the mouse held past the pane's edge scrolls and selects on
+/// while the pointer keeps still, both ways; `less` is shown in colour.
+#[test]
+#[ignore = "draws the window on a GPU; run by scripts/screenshots.sh"]
+fn marking_past_the_edge_scrolls() {
+    let Some(dir) = std::env::var_os("MARSA_SCREENSHOTS").map(PathBuf::from) else { return };
+    let runtime = tokio::runtime::Runtime::new().expect("start tokio");
+    let handle = runtime.handle().clone();
+    let mut harness = Harness::builder()
+        .with_size(SIZE)
+        .wgpu()
+        .build_eframe(|cc| App::create(cc, handle).expect("start the app"));
+    let ctx = harness.ctx.clone();
+    harness.state_mut().run_command(&ctx, Command::NewTab);
+    settle(&mut harness);
+    let line = "Dec 23 12:16:59 web1 sshd[%g]: login failed for root from 10.0.0.7 port 22";
+    let log = std::env::temp_dir().join(format!("marsa-marking-{}.log", std::process::id()));
+    let made = format!("seq -f '{line}' 300 > {0}; clear; cat {0}\r", log.display());
+    term(&mut harness).pane.send(made);
+    settle(&mut harness);
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let area = harness.state().area;
+    let (left, middle) = (area.x + 200.0, area.y + area.h / 2.0);
+
+    // Up into the history: the pointer moves out once, then keeps still.
+    let start = egui::pos2(left + 200.0, middle);
+    harness.event(egui::Event::PointerMoved(start));
+    harness.event(button(start, true));
+    harness.run_steps(2);
+    let above = egui::pos2(left, area.y - 30.0);
+    harness.event(egui::Event::PointerMoved(above));
+    harness.run_steps(2);
+    let slow = term(&mut harness).edge_scroll.0;
+    harness.run_steps(58);
+    let fast = term(&mut harness).edge_scroll.0;
+    assert!(
+        slow > 0.0 && (fast / slow - 16.0).abs() < 0.01,
+        "from {slow} to {fast} lines a second"
+    );
+    let marked = |harness: &mut Harness<'_, App>| {
+        let screen = |s: &marsa_term::Terminal| {
+            let lines = s.selection_text().map_or(0, |text| text.lines().count());
+            (s.display_offset(), lines, usize::from(s.size().1))
+        };
+        term(harness).pane.with_screen(screen)
+    };
+    let (back, lines, rows) = marked(&mut harness);
+    assert!(back > 10, "scrolled back {back}");
+    assert!(lines > rows / 2 + 10, "{lines} lines marked");
+    save(&mut harness, &dir, "35-marking-scrolls-up");
+
+    // Past the bottom: forward again, down to the live screen.
+    let below = egui::pos2(left, area.y + area.h + 40.0);
+    harness.event(egui::Event::PointerMoved(below));
+    harness.run_steps(2);
+    let turned = term(&mut harness).edge_scroll.0;
+    assert!(turned < 0.0 && turned > -fast / 2.0, "slow again the other way: {turned}");
+    harness.run_steps(118);
+    assert_eq!(marked(&mut harness).0, 0, "scrolled forward to the end");
+    harness.event(button(below, false));
+    harness.run_steps(1);
+    save(&mut harness, &dir, "35b-marking-done");
+    let before = marked(&mut harness);
+    harness.event(egui::Event::PointerMoved(above));
+    harness.run_steps(30);
+    assert_eq!(marked(&mut harness), before, "nothing moves once the button is up");
+
+    // The wheel: one notch a frame, faster as it goes on, slow the other way.
+    harness.event(egui::Event::PointerMoved(start));
+    harness.run_steps(8);
+    let mut notch = |y: f32| {
+        let (unit, delta) = (egui::MouseWheelUnit::Line, egui::vec2(0.0, y));
+        let modifiers = egui::Modifiers::NONE;
+        let from = marked(&mut harness).0;
+        harness.event(egui::Event::MouseWheel { unit, delta, modifiers });
+        harness.run_steps(1);
+        marked(&mut harness).0.abs_diff(from)
+    };
+    let up: Vec<usize> = (0..24).map(|_| notch(1.0)).collect();
+    assert!(up[0] > 0 && up[23] > 2 * up[0], "lines a notch: {up:?}");
+    let down = notch(-1.0);
+    assert!(down > 0 && down <= up[0] + 1, "slow again the other way: {down}");
+    term(&mut harness).pane.scroll(-10_000);
+    harness.run_steps(1);
+
+    // Both shapes a band can take between two lines, on a light theme.
+    harness.state_mut().appearance.theme = ThemeChoice::Light;
+    let (from, to) = (egui::pos2(left + 300.0, middle), egui::pos2(left, middle + 60.0));
+    harness.event(egui::Event::PointerMoved(from));
+    harness.event(button(from, true));
+    harness.run_steps(2);
+    harness.event(egui::Event::PointerMoved(to));
+    harness.run_steps(2);
+    save(&mut harness, &dir, "35c-marking-light");
+    harness.event(button(to, false));
+    harness.state_mut().appearance.theme = ThemeChoice::Dark;
+
+    for (program, name) in [("less", "36-less"), ("vi -u NONE", "36b-vi")] {
+        term(&mut harness).pane.send(format!("clear; {program} {}\r", log.display()));
+        settle(&mut harness);
+        assert!(term(&mut harness).pane.with_screen(|s| s.modes().alt_screen), "{program}");
+        save(&mut harness, &dir, name);
+        term(&mut harness).pane.send(if program == "less" { "q" } else { ":q!\r" });
+        settle(&mut harness);
+    }
+    let _ = std::fs::remove_file(log);
+}
+
+/// The scrollbar at the pane's right: dragging its thumb up goes back into
+/// the history, a click near the bottom comes back.
+#[test]
+#[ignore = "draws the window on a GPU; run by scripts/screenshots.sh"]
+fn the_scrollbar_scrolls_the_history() {
+    let Some(dir) = std::env::var_os("MARSA_SCREENSHOTS").map(PathBuf::from) else { return };
+    let runtime = tokio::runtime::Runtime::new().expect("start tokio");
+    let handle = runtime.handle().clone();
+    let mut harness = Harness::builder()
+        .with_size(SIZE)
+        .wgpu()
+        .build_eframe(|cc| App::create(cc, handle).expect("start the app"));
+    let ctx = harness.ctx.clone();
+    harness.state_mut().run_command(&ctx, Command::NewTab);
+    settle(&mut harness);
+    term(&mut harness).pane.send("seq 400\r");
+    settle(&mut harness);
+    let history = term(&mut harness).pane.with_screen(|s| s.history_len());
+    assert!(history > 300, "history {history}");
+    let area = harness.state().area;
+    let x = area.x + area.w - crate::scrollbar::WIDTH / 2.0;
+    let (bottom, top) = (area.y + area.h - 10.0, area.y + 5.0);
+    harness.hover_at(egui::pos2(x, bottom));
+    harness.run_steps(2);
+    save(&mut harness, &dir, "32-scrollbar-hover");
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    harness.event(button(egui::pos2(x, bottom), true));
+    harness.run_steps(2);
+    for step in 1..=5 {
+        let y = bottom + (top - bottom) * step as f32 / 5.0;
+        harness.event(egui::Event::PointerMoved(egui::pos2(x, y)));
+        harness.run_steps(2);
+    }
+    harness.event(button(egui::pos2(x, top), false));
+    settle(&mut harness);
+    let offset = term(&mut harness).pane.with_screen(|s| s.display_offset());
+    assert_eq!(offset, history, "dragged to the top");
+    let selected = term(&mut harness).pane.with_screen(|s| s.selection_text());
+    assert_eq!(selected, None, "the drag selected no text");
+    save(&mut harness, &dir, "32b-scrollbar-top");
+    harness.event(egui::Event::PointerMoved(egui::pos2(x, bottom)));
+    harness.event(button(egui::pos2(x, bottom), true));
+    harness.run_steps(2);
+    harness.event(button(egui::pos2(x, bottom), false));
+    settle(&mut harness);
+    let offset = term(&mut harness).pane.with_screen(|s| s.display_offset());
+    assert_eq!(offset, 0, "a click at the bottom comes back");
+    // Search hits are marked on the strip: 77, 177, 277 and 377.
+    harness.state_mut().run_command(&ctx, Command::Find);
+    settle(&mut harness);
+    let pane = term(&mut harness);
+    let bar = pane.search.as_mut().expect("the search bar opened");
+    bar.text = "77".into();
+    pane.pane.with_screen_mut(|s| bar.run(s, true));
+    assert_eq!(bar.marks.len(), 4, "{:?}", bar.marks);
+    settle(&mut harness);
+    save(&mut harness, &dir, "32c-scrollbar-marks");
+    // Hidden from Settings ▸ Appearance: the text takes its strip back.
+    let cols = harness.state().size.0;
+    harness.state_mut().run_command(&ctx, Command::Appearance);
+    settle(&mut harness);
+    harness.get_by_label_contains("Appearance").click();
+    settle(&mut harness);
+    harness.get_by_label("At the right of the terminal").click();
+    settle(&mut harness);
+    let form = &harness.state().appearance_window.as_ref().unwrap().0;
+    assert!(!form.scrollbar, "the box unticked");
+    // Not saved through the form (Save writes the sample profile file).
+    harness.state_mut().appearance_window = None;
+    harness.state_mut().appearance.hide_scrollbar = true;
+    settle(&mut harness);
+    assert_eq!(harness.state().size.0, cols + 1, "the strip went back to the text");
+}
+
+/// OSC 52 read with the setting on: the program's request is asked about,
+/// Deny sends nothing, and an allowed one gets the text as the OSC 52
+/// reply (base64), which the shell reads back.
+#[test]
+#[ignore = "draws the window on a GPU; run by scripts/screenshots.sh"]
+fn a_program_asks_to_read_the_clipboard() {
+    let Some(dir) = std::env::var_os("MARSA_SCREENSHOTS").map(PathBuf::from) else { return };
+    let runtime = tokio::runtime::Runtime::new().expect("start tokio");
+    let handle = runtime.handle().clone();
+    let mut harness = Harness::builder()
+        .with_size(SIZE)
+        .wgpu()
+        .build_eframe(|cc| App::create(cc, handle).expect("start the app"));
+    let ctx = harness.ctx.clone();
+    harness.state_mut().appearance.osc52_read = true;
+    harness.state_mut().appearance.shell = Some("bash".into());
+    harness.state_mut().run_command(&ctx, Command::NewTab);
+    settle(&mut harness);
+    let ask = "ask() { printf '\\033]52;c;?\\a'; IFS= read -rs -t 3 -d $'\\a' r; \
+               echo \"got:${r##*;}.\"; }; clear\r";
+    term(&mut harness).pane.send(ask);
+    settle(&mut harness);
+    term(&mut harness).pane.send("ask\r");
+    settle(&mut harness);
+    assert!(harness.state().clipboard_ask.is_some(), "no question");
+    save(&mut harness, &dir, "03g-clipboard-read");
+    harness.get_by_label("Deny").click();
+    settle(&mut harness);
+    assert!(harness.state().clipboard_ask.is_none());
+    // Nothing was sent: `read` times out with nothing.
+    for _ in 0..4 {
+        settle(&mut harness);
+    }
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    settle(&mut harness);
+    let screen = term(&mut harness).pane.with_screen(|s| s.text());
+    assert!(screen.contains("got:."), "{screen}");
+    term(&mut harness).pane.send("ask\r");
+    settle(&mut harness);
+    assert!(harness.state().clipboard_ask.is_some(), "no second question");
+    harness.state_mut().answer_clipboard(Some("hi".into()));
+    settle(&mut harness);
+    let screen = term(&mut harness).pane.with_screen(|s| s.text());
+    assert!(screen.contains("got:aGk=."), "{screen}");
+}
+
+/// A paste of several lines opens the "Paste" window first: Cancel sends
+/// nothing; the edited text is what Paste sends. One line pastes at once.
+#[test]
+#[ignore = "draws the window on a GPU; run by scripts/screenshots.sh"]
+fn a_paste_of_several_lines_is_shown_first() {
+    let Some(dir) = std::env::var_os("MARSA_SCREENSHOTS").map(PathBuf::from) else { return };
+    let runtime = tokio::runtime::Runtime::new().expect("start tokio");
+    let handle = runtime.handle().clone();
+    let mut harness = Harness::builder()
+        .with_size(SIZE)
+        .wgpu()
+        .build_eframe(|cc| App::create(cc, handle).expect("start the app"));
+    let ctx = harness.ctx.clone();
+    harness.state_mut().appearance.shell = Some("bash".into());
+    harness.state_mut().run_command(&ctx, Command::NewTab);
+    settle(&mut harness);
+    // Bash would hold a bracketed paste until Enter.
+    term(&mut harness).pane.send("bind 'set enable-bracketed-paste off'; clear\r");
+    settle(&mut harness);
+    let text = "echo one-$((40+1))\necho two-$((40+2))\necho three-$((40+3))\n";
+    harness.event(egui::Event::Paste(text.into()));
+    settle(&mut harness);
+    assert!(harness.state().paste_ask.is_some(), "no Paste window");
+    save(&mut harness, &dir, "03h-paste-lines");
+    // A drag over the window's text selects nothing in the pane behind.
+    let field = harness.get_by_role(egui::accesskit::Role::MultilineTextInput).rect();
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let from = field.left_top() + egui::vec2(4.0, 6.0);
+    let to = field.right_bottom() - egui::vec2(4.0, 4.0);
+    harness.hover_at(from);
+    harness.event(button(from, true));
+    harness.run_steps(2);
+    for step in 1..=4 {
+        harness.event(egui::Event::PointerMoved(from.lerp(to, step as f32 / 4.0)));
+        harness.run_steps(2);
+    }
+    harness.event(button(to, false));
+    settle(&mut harness);
+    let selected = term(&mut harness).pane.with_screen(|s| s.selection_text());
+    assert_eq!(selected, None, "the drag in the Paste window selected in the pane");
+    save(&mut harness, &dir, "03i-paste-drag");
+    harness.get_by_label("Cancel").click();
+    settle(&mut harness);
+    assert!(harness.state().paste_ask.is_none());
+    let screen = term(&mut harness).pane.with_screen(|s| s.text());
+    assert!(!screen.contains("one-41"), "{screen}");
+
+    harness.event(egui::Event::Paste(text.into()));
+    settle(&mut harness);
+    if let Some(ask) = &mut harness.state_mut().paste_ask {
+        ask.text = ask.text.replace("two", "TWO");
+    }
+    harness.get_by_label("Paste").click();
+    for _ in 0..4 {
+        settle(&mut harness);
+    }
+    assert!(harness.state().paste_ask.is_none());
+    let screen = term(&mut harness).pane.with_screen(|s| s.text());
+    assert!(screen.contains("one-41") && screen.contains("TWO-42"), "{screen}");
+    assert!(screen.contains("three-43"), "{screen}");
+
+    // One line goes straight in.
+    harness.event(egui::Event::Paste("echo single-$((5+5))\n".into()));
+    for _ in 0..4 {
+        settle(&mut harness);
+    }
+    assert!(harness.state().paste_ask.is_none());
+    let screen = term(&mut harness).pane.with_screen(|s| s.text());
+    assert!(screen.contains("single-10"), "{screen}");
+}
+
+/// `[keys]` in the window: F2 opens a tab, Ctrl+Shift+T is freed (no tab),
+/// and the menu shows F2 for "New tab".
+#[test]
+#[ignore = "draws the window on a GPU; run by scripts/screenshots.sh"]
+fn custom_keys_run_commands() {
+    let Some(dir) = std::env::var_os("MARSA_SCREENSHOTS").map(PathBuf::from) else { return };
+    let runtime = tokio::runtime::Runtime::new().expect("start tokio");
+    let handle = runtime.handle().clone();
+    let mut harness = Harness::builder()
+        .with_size(SIZE)
+        .wgpu()
+        .build_eframe(|cc| App::create(cc, handle).expect("start the app"));
+    let keys = [("F2", "new-tab"), ("Ctrl+Shift+T", "none")];
+    let keys = keys.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    harness.state_mut().keymap = crate::keymap::Keymap::new(false, &keys).0;
+    let tabs = harness.state().tabs.len();
+    harness.key_press(Key::F2);
+    settle(&mut harness);
+    assert_eq!(harness.state().tabs.len(), tabs + 1, "F2 opened no tab");
+    let ctrl_shift =
+        egui::Modifiers { ctrl: true, shift: true, command: true, ..Default::default() };
+    harness.key_press_modifiers(ctrl_shift, Key::T);
+    settle(&mut harness);
+    assert_eq!(harness.state().tabs.len(), tabs + 1, "a freed key opened a tab");
+    // Ctrl+Shift+C reaches the window as a Copy event; given to new-tab it
+    // opens one.
+    let keys = [("Ctrl+Shift+C", "new-tab"), ("F2", "new-tab")];
+    let keys = keys.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    harness.state_mut().keymap = crate::keymap::Keymap::new(false, &keys).0;
+    harness.event_modifiers(egui::Event::Copy, ctrl_shift);
+    settle(&mut harness);
+    assert_eq!(harness.state().tabs.len(), tabs + 2, "Copy did not run new-tab");
+    harness.get_by_label("Session").click();
+    settle(&mut harness);
+    save(&mut harness, &dir, "30-custom-keys");
+    harness.key_press(Key::Escape);
+    settle(&mut harness);
+
+    // Settings ▸ Keyboard shortcuts lists them, the changed ones with Reset
+    // (not saved here: Save would write the sample profile file).
+    harness.state_mut().keys = keys;
+    let ctx = harness.ctx.clone();
+    harness.state_mut().run_command(&ctx, Command::Appearance);
+    settle(&mut harness);
+    harness.get_by_label_contains("Keyboard shortcuts").click();
+    settle(&mut harness);
+    assert!(harness.query_by_label("Ctrl+Shift+C").is_some(), "the user's keys for New tab");
+    assert!(harness.query_by_label("Split pane side by side").is_some(), "every command listed");
+    save(&mut harness, &dir, "31-settings-keys");
+    // New tab and Copy (whose key New tab took) are both changed.
+    for _ in 0..4 {
+        let Some(reset) = harness.query_all_by_label("Reset").next() else { break };
+        reset.click();
+        settle(&mut harness);
+    }
+    let form = &harness.state().appearance_window.as_ref().unwrap().0;
+    assert!(form.keys.is_empty(), "Reset left {:?}", form.keys);
+    // Click New tab's keys and press F6: taken, Ctrl+Shift+T freed, and the
+    // window's own F6/Esc handling stays out of the way meanwhile.
+    let tabs = harness.state().tabs.len();
+    harness.get_by_label("Ctrl+Shift+T").click();
+    settle(&mut harness);
+    assert!(harness.query_by_label_contains("Press keys").is_some());
+    save(&mut harness, &dir, "31b-settings-keys-recording");
+    harness.key_press_modifiers(ctrl_shift, Key::T);
+    settle(&mut harness);
+    assert_eq!(harness.state().tabs.len(), tabs, "the keys pressed opened a tab");
+    let form = &harness.state().appearance_window.as_ref().unwrap().0;
+    assert_eq!(form.taking.map(|(id, _)| id), None, "New tab's own keys need no asking");
+    harness.get_by_label("Ctrl+Shift+T").click();
+    settle(&mut harness);
+    harness.key_press(Key::F6);
+    settle(&mut harness);
+    let form = &harness.state().appearance_window.as_ref().unwrap().0;
+    assert_eq!(form.keys.get("F6").map(String::as_str), Some("new-tab"), "{:?}", form.keys);
+    assert_eq!(form.keys.get("Ctrl+Shift+T").map(String::as_str), Some("none"));
+    // Taking Copy's keys asks first.
+    harness.get_by_label("F6").click();
+    settle(&mut harness);
+    harness.event_modifiers(egui::Event::Copy, ctrl_shift);
+    settle(&mut harness);
+    assert!(harness.query_by_label_contains("give it to New tab?").is_some());
+    save(&mut harness, &dir, "31c-settings-keys-conflict");
+    harness.get_by_label("Take it").click();
+    settle(&mut harness);
+    let form = &harness.state().appearance_window.as_ref().unwrap().0;
+    assert_eq!(form.keys.get("Ctrl+Shift+C").map(String::as_str), Some("new-tab"));
+    harness.key_press(Key::Escape);
+    settle(&mut harness);
+    assert!(harness.state().appearance_window.is_none(), "Esc closes Settings when not recording");
+}
+
+/// The focused pane.
+fn term<'a>(harness: &'a mut Harness<'_, App>) -> &'a mut crate::window::Term {
+    harness.state_mut().tabs.current_mut().and_then(|tab| tab.item.focused_mut()).unwrap()
+}
+
+/// Miftah in a real pane: at the `Password:` prompt of `su - postgres` the
+/// saved password of postgres is offered, Enter types it without it ever
+/// showing, and a refused one is offered for forgetting.
+#[test]
+#[ignore = "draws the window on a GPU; run by scripts/screenshots.sh"]
+fn miftah_fills_a_saved_password() {
+    use marsa_core::secrets::{MemoryStore, Secret, SecretKind, SecretStore};
+    use std::sync::Arc;
+
+    let Some(dir) = std::env::var_os("MARSA_SCREENSHOTS").map(PathBuf::from) else { return };
+    let runtime = tokio::runtime::Runtime::new().expect("start tokio");
+    let handle = runtime.handle().clone();
+    let mut harness = Harness::builder()
+        .with_size(SIZE)
+        .wgpu()
+        .build_eframe(|cc| App::create(cc, handle).expect("start the app"));
+    let ctx = harness.ctx.clone();
+    // The fakes below are bash (`read -p` reads from a coprocess in zsh).
+    harness.state_mut().appearance.shell = Some("bash".into());
+    harness.state_mut().run_command(&ctx, Command::NewTab);
+    settle(&mut harness);
+    let store = Arc::new(MemoryStore::new());
+    let key = "miftah:postgres@box";
+    store.set(key, SecretKind::Password, Secret::new("s3cret")).unwrap();
+    // A stand-in for su: reads a password without echo, says if it was right.
+    let fake = "PS1='tester@box:~$ '; su() { read -rs -p 'Password: ' p; echo; \
+                if [ \"$p\" = s3cret ]; then echo welcome-postgres; PS1='postgres@box:~$ '; \
+                else echo 'su: Authentication failure'; fi; }; clear\r";
+    term(&mut harness).pane.send(fake);
+    term(&mut harness).miftah = crate::miftah_watch::Watch::new(store.clone(), || {});
+    settle(&mut harness);
+
+    let su = |harness: &mut Harness<'_, App>| {
+        term(harness).pane.send("su - postgres");
+        settle(harness);
+        harness.key_press(Key::Enter);
+        settle(harness);
+    };
+    su(&mut harness);
+    let label = term(&mut harness).miftah.label();
+    assert_eq!(label, Some(crate::miftah_watch::Label::Ready("postgres @ box".into())));
+    save(&mut harness, &dir, "28-miftah");
+    harness.key_press(Key::Enter);
+    settle(&mut harness);
+    let screen = term(&mut harness).pane.with_screen(|s| s.text());
+    assert!(screen.contains("welcome-postgres"), "{screen}");
+    assert!(!screen.contains("s3cret"), "the password showed: {screen}");
+    // The status bar shows who the user became.
+    // (The shell's own prompt may have been seen before PS1 changed.)
+    let trail = term(&mut harness).miftah.trail().text().unwrap_or_default();
+    assert!(trail.ends_with("tester@box → postgres@box"), "{trail}");
+    save(&mut harness, &dir, "28e-miftah-trail");
+    // A reconnect (what it does to Miftah) and a fresh login prompt: Marsa
+    // walks back to postgres by itself, password filled.
+    term(&mut harness).miftah.reset();
+    assert!(term(&mut harness).miftah.restoring());
+    term(&mut harness).pane.send("PS1='tester@box:~$ '\r");
+    for _ in 0..4 {
+        settle(&mut harness);
+    }
+    assert!(!term(&mut harness).miftah.restoring(), "{:?}", term(&mut harness).miftah.notice);
+    let screen = term(&mut harness).pane.with_screen(|s| s.text());
+    assert_eq!(screen.matches("welcome-postgres").count(), 2, "{screen}");
+    assert!(!screen.contains("s3cret"), "{screen}");
+    let trail = term(&mut harness).miftah.trail().text().unwrap_or_default();
+    assert!(trail.ends_with("tester@box → postgres@box"), "{trail}");
+    save(&mut harness, &dir, "28f-miftah-restored");
+    // Back to tester (as `exit` would): the trail goes with it.
+    term(&mut harness).pane.send("PS1='tester@box:~$ '\r");
+    settle(&mut harness);
+    let trail = term(&mut harness).miftah.trail().text().unwrap_or_default();
+    assert!(!trail.contains("postgres"), "{trail}");
+
+    // The saved password is now wrong: forgetting it is offered.
+    store.set(key, SecretKind::Password, Secret::new("old")).unwrap();
+    su(&mut harness);
+    harness.key_press(Key::Enter);
+    settle(&mut harness);
+    let notice = term(&mut harness).miftah.notice.clone();
+    assert!(matches!(notice, Some(crate::miftah_watch::Notice::Refused(_))), "{notice:?}");
+    save(&mut harness, &dir, "28b-miftah-refused");
+    harness.key_press(Key::Escape);
+
+    // A "password prompt" that shows what is typed: one character goes,
+    // is erased, and the rest never does.
+    store.set("miftah:tester@box", SecretKind::Password, Secret::new("zz-secret")).unwrap();
+    term(&mut harness).pane.send("sudo() { read -r -p 'Password: ' p; echo \"got-$p\"; }\r");
+    settle(&mut harness);
+    term(&mut harness).pane.send("sudo ls");
+    settle(&mut harness);
+    harness.key_press(Key::Enter);
+    settle(&mut harness);
+    let label = term(&mut harness).miftah.label();
+    assert_eq!(label, Some(crate::miftah_watch::Label::Ready("tester @ box".into())));
+    harness.key_press(Key::Enter);
+    settle(&mut harness);
+    let notice = term(&mut harness).miftah.notice.clone();
+    assert!(matches!(notice, Some(crate::miftah_watch::Notice::Echoed(_))), "{notice:?}");
+    let screen = term(&mut harness).pane.with_screen(|s| s.text());
+    assert!(!screen.contains("zz-secret") && !screen.contains("got-z"), "{screen}");
+    assert!(screen.ends_with("Password:"), "the shown character was erased: {screen}");
+    assert_eq!(term(&mut harness).miftah.label(), None, "nothing more offered at this prompt");
+    save(&mut harness, &dir, "28c-miftah-echoed");
+
+    // Settings lists whose passwords are saved, each with Delete.
+    let names =
+        ["postgres@db-prod", "root@web-1", "alice_dev@app-prod", "admin@10.0.0.5", "oracle@db-2"];
+    harness.state_mut().appearance.miftah.saved = names.map(String::from).to_vec();
+    harness.state_mut().run_command(&ctx, Command::MiftahPasswords);
+    settle(&mut harness);
+    let form = &harness.state().appearance_window.as_ref().unwrap().0;
+    assert_eq!(form.tab, crate::appearance_edit::Tab::Miftah, "opened on its page");
+    assert!(harness.query_by_label("app-prod").is_some(), "hosts in their own column");
+    save(&mut harness, &dir, "28d-miftah-settings");
+    harness.key_press(Key::Escape);
+    settle(&mut harness);
+
+    // passwd: the current password filled, a generated one typed twice and
+    // saved once passwd says it worked. (The profile file is not written:
+    // it is the sample one in the repository.)
+    harness.state_mut().profiles_error = Some("kept out of the test".into());
+    term(&mut harness).pane.send("\r"); // ends the echoing prompt above
+    term(&mut harness).miftah.notice = None;
+    store.set("miftah:tester@box", SecretKind::Password, Secret::new("cur-pw")).unwrap();
+    let fake = "passwd() { read -rs -p 'Current password: ' c; echo; \
+                if [ \"$c\" != cur-pw ]; then \
+                echo 'passwd: Authentication token manipulation error'; return; fi; \
+                read -rs -p 'New password: ' n; echo; read -rs -p 'Retype new password: ' r; echo; \
+                if [ \"$n\" = \"$r\" ]; then \
+                echo \"passwd: password updated successfully (${#n})\"; \
+                else echo 'Sorry, passwords do not match.'; fi; }; clear\r";
+    term(&mut harness).pane.send(fake);
+    settle(&mut harness);
+    term(&mut harness).pane.send("passwd");
+    settle(&mut harness);
+    harness.key_press(Key::Enter);
+    settle(&mut harness);
+    let label = term(&mut harness).miftah.label();
+    assert_eq!(label, Some(crate::miftah_watch::Label::Change("tester @ box".into())));
+    save(&mut harness, &dir, "28g-miftah-passwd");
+    harness.key_press(Key::Enter);
+    for _ in 0..4 {
+        settle(&mut harness);
+    }
+    let notice = term(&mut harness).miftah.notice.clone();
+    assert!(matches!(notice, Some(crate::miftah_watch::Notice::Changed(_))), "{notice:?}");
+    let screen = term(&mut harness).pane.with_screen(|s| s.text());
+    assert!(screen.contains("updated successfully (20)"), "{screen}");
+    let new = store.get("miftah:tester@box", SecretKind::Password).unwrap().unwrap();
+    assert_ne!(new.expose(), "cur-pw");
+    assert!(!screen.contains(new.expose()) && !screen.contains("cur-pw"), "{screen}");
+    assert!(harness.state().appearance.miftah.saved.contains(&"tester@box".to_owned()));
+    save(&mut harness, &dir, "28h-miftah-passwd-changed");
+    harness.key_press(Key::Escape);
+
+    // A French server: su asks "Mot de passe :". The password typed by hand
+    // works, Save is clicked, and the next `su root` gets it filled.
+    let fake = "su() { read -rs -p 'Mot de passe : ' p; echo; \
+                if [ \"$p\" = rootpw ]; then PS1='root@box:~# '; \
+                else echo \"su: Échec d'authentification\"; fi; }; clear\r";
+    term(&mut harness).pane.send(fake);
+    settle(&mut harness);
+    let su_root = |harness: &mut Harness<'_, App>| {
+        term(harness).pane.send("su root");
+        settle(harness);
+        harness.key_press(Key::Enter);
+        settle(harness);
+    };
+    su_root(&mut harness);
+    assert_eq!(term(&mut harness).miftah.label(), None, "nothing saved for root yet");
+    harness.event(egui::Event::Text("rootpw".into()));
+    harness.key_press(Key::Enter);
+    settle(&mut harness);
+    let notice = term(&mut harness).miftah.notice.clone();
+    assert!(matches!(notice, Some(crate::miftah_watch::Notice::Save(_, _))), "{notice:?}");
+    save(&mut harness, &dir, "28i-miftah-french-save");
+    harness.get_by_label("Save").click();
+    settle(&mut harness);
+    let saved = store.get("miftah:root@box", SecretKind::Password).unwrap();
+    assert_eq!(saved, Some(Secret::new("rootpw")));
+    term(&mut harness).pane.send("PS1='tester@box:~$ '\r");
+    settle(&mut harness);
+    su_root(&mut harness);
+    let label = term(&mut harness).miftah.label();
+    assert_eq!(label, Some(crate::miftah_watch::Label::Ready("root @ box".into())));
+    save(&mut harness, &dir, "28j-miftah-french-fill");
+    harness.key_press(Key::Enter);
+    settle(&mut harness);
+    let here = term(&mut harness).pane.with_screen(|s| s.text());
+    assert!(here.ends_with("root@box:~#"), "{here}");
+    assert!(!here.contains("rootpw"), "{here}");
+}
+
+/// Plain output in many colours, like WindTerm: the owner's Debian session
+/// and some log lines, printed without colours of their own.
+#[test]
+#[ignore = "draws the window on a GPU; run by scripts/screenshots.sh"]
+fn output_colors() {
+    let Some(dir) = std::env::var_os("MARSA_SCREENSHOTS").map(PathBuf::from) else { return };
+    let runtime = tokio::runtime::Runtime::new().expect("start tokio");
+    let handle = runtime.handle().clone();
+    let mut harness = Harness::builder()
+        .with_size(SIZE)
+        .wgpu()
+        .build_eframe(|cc| App::create(cc, handle).expect("start the app"));
+    let ctx = harness.ctx.clone();
+    harness.state_mut().run_command(&ctx, Command::NewTab);
+    settle(&mut harness);
+    let text = r#"Linux app-prod.example 4.19.0-27-amd64 #1 SMP Debian 4.19.316-1 (2024-06-25) x86_64
+Last login: Wed Dec 16 12:16:59 2026 from 192.168.50.249
+alice_dev@app-prod:~$ su root
+Password:
+root@app-prod:/home/alice_dev# ls -l
+total 86668
+-rw-r--r-- 1 alice_dev alice_dev 88745396 Dec 15 11:30 kub.sql
+drwxr-xr-x 2 root      root          4096 Dec 16 09:02 backups
+root@app-prod:/home/alice_dev# systemctl status nginx
+   Active: active (running) since Wed 2026-12-16 09:14:02 CET; 3h ago
+2026-12-16 12:20:01 [INFO] backup done: 3.4GiB written to /var/backups/db.gz
+2026-12-16 12:20:07 [WARN] disk usage at 91%, retrying cleanup
+2026-12-16 12:20:09 [ERROR] connection to 192.168.50.12:5432 refused
+- deploy "web-1" ok, deploy "web-2" failed: Permission denied
+HTTP/1.1 502 Bad Gateway  request_id=3f2a9c1e-8b7d-4e21-9a0f-6c5d4b3a2e10
+    link/ether 00:1a:2b:3c:4d:5e brd ff:ff:ff:ff:ff:ff
+    inet6 fe80::a00:27ff:fe4e:66a1/64 scope link
+fd3beea Zoom terminal text with Ctrl+mouse wheel
+passwd: password updated successfully"#;
+    let quoted = text.replace('\'', "'\\''");
+    let term = harness.state_mut().tabs.current_mut().and_then(|t| t.item.focused_mut()).unwrap();
+    term.pane.send(format!("clear; printf '%s\\n' '{quoted}'\r"));
+    settle(&mut harness);
+    term_text_check(&mut harness);
+    save(&mut harness, &dir, "29-output-colors");
+
+    // Settings: each kind's colour with an example, a sample, the user's words.
+    let scheme = &mut harness.state_mut().appearance.colorize;
+    scheme.colors.insert(Kind::Number, "#ff79c6".parse().unwrap());
+    scheme.good.push("healthy".into());
+    harness.state_mut().run_command(&ctx, Command::Appearance);
+    settle(&mut harness);
+    harness.get_by_label_contains("Output colours").click();
+    settle(&mut harness);
+    assert!(harness.query_by_label("Never coloured").is_some(), "the editor opened");
+    assert!(harness.query_by_label_contains("Authentication failure").is_some(), "sample");
+    let form = &harness.state().appearance_window.as_ref().unwrap().0;
+    assert_eq!(form.words.good, "healthy");
+    save(&mut harness, &dir, "29b-output-colors-settings");
+    harness.state_mut().appearance_window = None;
+}
+
+fn term_text_check(harness: &mut Harness<'_, App>) {
+    let term = harness.state_mut().tabs.current_mut().and_then(|t| t.item.focused_mut()).unwrap();
+    let screen = term.pane.with_screen(|s| s.text());
+    assert!(screen.contains("password updated successfully"), "{screen}");
+}
+
+/// The Tunnels window: empty, the form of each kind, a tunnel made and
+/// changed with the mouse, and a list with every state.
+#[test]
+#[ignore = "draws the window on a GPU; run by scripts/screenshots.sh"]
+fn tunnels_are_made_and_listed() {
+    use crate::tunnel_form::Kind as TunnelKind;
+    use crate::tunnel_manager::State;
+    use std::time::Instant;
+
+    let Some(dir) = std::env::var_os("MARSA_SCREENSHOTS").map(PathBuf::from) else { return };
+    let runtime = tokio::runtime::Runtime::new().expect("start tokio");
+    let handle = runtime.handle().clone();
+    let mut harness = Harness::builder()
+        .with_size(SIZE)
+        // Quick enough for a double click.
+        .with_step_dt(0.05)
+        .wgpu()
+        .build_eframe(|cc| App::create(cc, handle).expect("start the app"));
+    // The sample profile file stays as it is.
+    harness.state_mut().profiles_error = Some("not written by tests".into());
+
+    // A tunnel is one of the kinds in the New session window.
+    let toolbar = format!("{}  Tunnels", icon::SUBWAY);
+    assert!(harness.query_by_label(&toolbar).is_none(), "no button of its own");
+    let pill = format!("{}  SSH tunnel", icon::SUBWAY);
+    harness.get_by_label(&format!("{}  New session", icon::FILE_PLUS)).click();
+    settle(&mut harness);
+    harness.state_mut().form.as_mut().expect("the form opened").0.name = "kept".into();
+    harness.get_by_label(&pill).click();
+    settle(&mut harness);
+    assert!(harness.state().form.is_none(), "the tunnel form took its place");
+    harness.state_mut().tunnel_window.form.as_mut().unwrap().port = "77".into();
+    // To another kind and back: nothing filled in is lost.
+    harness.get_by_label(&format!("{}  Serial", crate::style::Kind::Serial.icon())).click();
+    settle(&mut harness);
+    let form = harness.state().form.as_ref().map(|(form, _)| (form.name.clone(), form.kind));
+    assert_eq!(form, Some(("kept".into(), crate::profile_form::Kind::Serial)));
+    assert!(harness.state().tunnel_window.form.is_none());
+    save(&mut harness, &dir, "37a-new-session-kinds");
+    harness.get_by_label(&pill).click();
+    settle(&mut harness);
+    assert_eq!(harness.state().tunnel_window.form.as_ref().unwrap().port, "77");
+    harness.key_press(Key::Escape);
+    settle(&mut harness);
+    let app = harness.state();
+    assert!(app.form.is_none() && app.tunnel_window.form.is_none() && app.form_aside.is_none());
+
+    harness.state_mut().tunnel_window.open = true;
+    settle(&mut harness);
+    save(&mut harness, &dir, "37-tunnels-empty");
+    harness.get_by_label("Local").click();
+    settle(&mut harness);
+    let form = harness.state_mut().tunnel_window.form.as_mut().expect("the form opened");
+    assert!(form.port.is_empty(), "a closed form is forgotten");
+    assert_eq!(form.profile.as_deref(), Some("web-1"));
+    (form.port, form.host, form.host_port) = ("5432".into(), "db.internal".into(), "5432".into());
+    settle(&mut harness);
+    save(&mut harness, &dir, "37b-tunnel-local");
+    // A key for each host.
+    harness.get_by_label("Use another key file").click();
+    settle(&mut harness);
+    harness.get_by_label("This host needs a key or password").click();
+    settle(&mut harness);
+    harness.get_by_label("Use a key file").click();
+    settle(&mut harness);
+    let form = harness.state_mut().tunnel_window.form.as_mut().unwrap();
+    assert!(form.use_key && form.host_login && form.host_use_key);
+    assert_eq!(form.host, "db.internal", "a host typed before stays");
+    (form.key, form.host_key) = ("~/.ssh/bastion".into(), "~/.ssh/database".into());
+    form.host_user = "dba".into();
+    settle(&mut harness);
+    save(&mut harness, &dir, "37e-tunnel-two-keys");
+    let browse = format!("{}  Browse", icon::FOLDER_OPEN);
+    assert_eq!(harness.query_all_by_label(&browse).count(), 2, "one for each host");
+    // The list behind has such a card too; the form is drawn last.
+    harness.query_all_by_label("Remote").last().unwrap().click();
+    settle(&mut harness);
+    let form = harness.state_mut().tunnel_window.form.as_mut().unwrap();
+    assert_eq!(form.kind, TunnelKind::Remote);
+    (form.port, form.host, form.host_port) = ("9000".into(), "localhost".into(), "3000".into());
+    form.bind = "0.0.0.0".into();
+    settle(&mut harness);
+    save(&mut harness, &dir, "37c-tunnel-remote");
+    // The list behind has such a card too; the form is drawn last.
+    harness.query_all_by_label("Dynamic (SOCKS)").last().unwrap().click();
+    let form = harness.state_mut().tunnel_window.form.as_mut().unwrap();
+    (form.port, form.bind, form.profile) = ("1080".into(), "localhost".into(), None);
+    form.use_key = false;
+    settle(&mut harness);
+    harness.get_by_label("Save").click();
+    settle(&mut harness);
+    let form = harness.state().tunnel_window.form.as_ref().expect("no server: not saved");
+    assert!(form.error.as_deref().is_some_and(|e| e.starts_with("Which SSH server?")));
+    harness.state_mut().appearance.theme = ThemeChoice::Light;
+    settle(&mut harness);
+    save(&mut harness, &dir, "37d-tunnel-dynamic-light");
+    harness.state_mut().appearance.theme = ThemeChoice::Dark;
+    harness.state_mut().tunnel_window.form.as_mut().unwrap().ssh_host = "ops@gate".into();
+    settle(&mut harness);
+    harness.get_by_label("Save").click();
+    settle(&mut harness);
+    assert!(harness.state().tunnel_window.form.is_none(), "saved");
+    assert_eq!(harness.state().tunnels[0].name, "Proxy via gate");
+
+    // Delete asks first.
+    harness.get_by_label(icon::TRASH).click();
+    settle(&mut harness);
+    assert_eq!(harness.state().tunnels.len(), 1);
+    harness.get_by_label("Delete").click();
+    settle(&mut harness);
+    assert!(harness.state().tunnels.is_empty(), "deleted after the yes");
+
+    let text = "[[tunnel]]\nname = \"Database\"\nforward = \"-L 5432:db.internal:5432\"\n\
+                profile = \"web-1\"\nstart = true\n\
+                [[tunnel]]\nname = \"Show my dev server\"\nforward = \"-R 9000:localhost:3000\"\n\
+                profile = \"staging\"\n\
+                [[tunnel]]\nname = \"Browse from the office\"\nforward = \"-D 1080\"\nhost = \"gate\"\n\
+                [[tunnel]]\nname = \"Grafana\"\nforward = \"-L 3000:localhost:3000\"\n\
+                profile = \"db-primary\"\n";
+    let app = harness.state_mut();
+    app.tunnels = marsa_core::ProfileFile::parse(text).unwrap().tunnels;
+    let (now, minutes) = (Instant::now(), Duration::from_secs(754));
+    let (on, traffic) = ("127.0.0.1:5432".into(), Default::default());
+    let since = now.checked_sub(minutes).unwrap_or(now);
+    app.tunnel_manager.pretend("Database", State::Running { on, traffic, since });
+    let (why, at) = ("Connection reset by the server".into(), now + Duration::from_secs(20));
+    app.tunnel_manager.pretend("Show my dev server", State::Waiting { why, at });
+    let why = "Port 1080 is already used by another program on this computer";
+    app.tunnel_manager.pretend("Browse from the office", State::Failed(why.into()));
+    settle(&mut harness);
+    save(&mut harness, &dir, "38-tunnels");
+    // A double click on a tunnel edits it.
+    let at = harness.get_by_label("Grafana").rect().center();
+    harness.hover_at(at);
+    for pressed in [true, false, true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run_steps(1);
+    }
+    settle(&mut harness);
+    let form = harness.state().tunnel_window.form.as_ref().expect("double click edits");
+    assert_eq!(form.editing.as_deref(), Some("Grafana"));
+    harness.key_press(Key::Escape);
+    settle(&mut harness);
+    assert!(harness.state().tunnel_window.form.is_none(), "Esc closes the form first");
+    assert!(harness.state().tunnel_window.open, "and only the form");
+    harness.key_press(Key::Escape);
+    settle(&mut harness);
+    assert!(!harness.state().tunnel_window.open);
+}

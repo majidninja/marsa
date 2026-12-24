@@ -1,0 +1,22 @@
+[package]
+name = "marsa-drop"
+description = "Files dropped on a window under Wayland, which winit does not report"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
+raw-window-handle = "0.6"
+rustix = { version = "1", features = ["event"] }
+wayland-backend = { version = "0.3", features = ["client_system", "dlopen"] }
+wayland-client = "0.31"
+
+# Not the workspace's lints: joining the window's own Wayland connection
+# takes one `unsafe` call (see `listen`). Everything else stays checked.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

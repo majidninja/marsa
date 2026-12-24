@@ -1,0 +1,4 @@
+profile	web-1
+quick	ssh admin@10.0.0.5
+profile	router console
+profile	db-primary

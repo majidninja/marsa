@@ -1,0 +1,28 @@
+name: test-windows
+
+# Windows and macOS runners are billed at a multiple of Linux minutes, so
+# they run nightly and on demand rather than on every push.
+on:
+  schedule:
+    - cron: "0 12 * * *"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: never
+  RUSTFLAGS: -D warnings
+
+jobs:
+  test:
+    runs-on: windows-latest
+    # A hanging test must fail the run with a log instead of running for hours.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace --no-run
+      # The job limit ends a hang as "cancelled" with no readable log. Ending
+      # the tests ourselves makes it a failure whose log shows which tests
+      # finished and which one was still running.
+      - run: /usr/bin/timeout -k 10 1200 cargo test --workspace
+        shell: bash

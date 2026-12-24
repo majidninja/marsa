@@ -1,0 +1,31 @@
+[workspace]
+resolver = "3"
+members = ["crates/marsa-core", "crates/marsa", "crates/marsa-drop", "crates/marsa-term"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+repository = "https://github.com/majidninja/marsa"
+license = "GPL-3.0-or-later"
+
+[workspace.dependencies]
+marsa-core = { path = "crates/marsa-core" }
+marsa-term = { path = "crates/marsa-term" }
+marsa-drop = { path = "crates/marsa-drop" }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync", "macros", "time", "fs"] }
+toml = "0.9"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"

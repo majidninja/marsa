@@ -1,0 +1,26 @@
+name: test-macos
+
+# See test-windows.yml for why this is nightly.
+on:
+  schedule:
+    - cron: "30 12 * * *"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: never
+  RUSTFLAGS: -D warnings
+
+jobs:
+  test:
+    runs-on: macos-latest
+    # A hanging test must fail the run with a log instead of running for hours.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace --no-run
+      # macOS has no GNU `timeout`; a step limit fails the step (not the job),
+      # so the log still shows which tests finished and which one was running.
+      - run: cargo test --workspace
+        timeout-minutes: 20

@@ -1,0 +1,49 @@
+[package]
+name = "marsa-core"
+description = "Sessions, transports and profiles for Marsa (no UI code)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+# Encrypted bundles (export); both already in the build through russh.
+aes-gcm = "0.11"
+argon2 = "0.6"
+data-encoding = "2"
+directories = "6.0.0"
+# The fake X11 cookie; already in the build through russh.
+getrandom = "0.4"
+hmac = "0.13"
+keyring = "4.2"
+portable-pty = "0.9.0"
+russh = "0.63.1"
+russh-sftp = "4.0.0"
+serde.workspace = true
+# Windows Terminal colour schemes; already in the build through ureq.
+serde_json = "1"
+sha1 = "0.11"
+# TCP keep-alive timing (tokio sets only no-delay); already in the build through tokio.
+socket2 = "0.6"
+thiserror.workspace = true
+tokio.workspace = true
+# Without the default `libudev` feature: no system library to install or ship.
+tokio-serial = { version = "5.4", default-features = false }
+toml.workspace = true
+ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
+
+[target.'cfg(windows)'.dependencies]
+# PuTTY sessions straight from the registry; already in the build through portable-pty.
+winreg = "0.10"
+
+[lints]
+workspace = true
+
+[features]
+# The in-memory SFTP server, for other crates' tests.
+test-server = []
+
+[dev-dependencies]
+futures = "0.3"
+rand = "0.10"

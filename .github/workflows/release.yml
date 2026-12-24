@@ -1,0 +1,184 @@
+name: release
+
+# A `v*` tag builds the release archives and publishes them as a GitHub
+# release. A push to main that changes this file only builds them (and keeps
+# them as workflow artifacts), so a broken release build shows before a tag.
+on:
+  push:
+    tags: ["v*"]
+    branches: [main]
+    paths: [".github/workflows/release.yml"]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p marsa
+      - run: |
+          mkdir -p dist/marsa
+          cp target/release/marsa LICENSE README.md dist/marsa/
+          tar -C dist -czf marsa-linux-x86_64.tar.gz marsa
+      # Packaging metadata: [package.metadata.deb] / [package.metadata.generate-rpm]
+      # in crates/marsa/Cargo.toml.
+      - run: cargo install --locked cargo-deb cargo-generate-rpm
+      - run: cargo deb -p marsa --no-build --output marsa-linux-x86_64.deb
+      - run: cargo generate-rpm -p crates/marsa --output marsa-linux-x86_64.rpm
+      - run: |
+          dpkg-deb --info marsa-linux-x86_64.deb
+          dpkg-deb --contents marsa-linux-x86_64.deb
+      # AppImage: an AppDir with the binary, the desktop file, the icon and
+      # packaging/linux/AppRun, packed by appimagetool. The runners have no
+      # FUSE, so the tools run extracted (APPIMAGE_EXTRACT_AND_RUN).
+      - env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          ARCH: x86_64
+        run: |
+          mkdir -p AppDir/usr/bin AppDir/usr/share/applications
+          mkdir -p AppDir/usr/share/icons/hicolor/scalable/apps
+          cp target/release/marsa AppDir/usr/bin/
+          cp packaging/linux/marsa.desktop AppDir/
+          cp packaging/linux/marsa.desktop AppDir/usr/share/applications/
+          cp packaging/linux/marsa.svg AppDir/
+          cp packaging/linux/marsa.svg AppDir/usr/share/icons/hicolor/scalable/apps/
+          cp packaging/linux/AppRun AppDir/AppRun
+          chmod 755 AppDir/AppRun AppDir/usr/bin/marsa
+          curl -fsSL -o appimagetool \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod 755 appimagetool
+          ./appimagetool AppDir marsa-linux-x86_64.AppImage
+          chmod 755 marsa-linux-x86_64.AppImage
+          ./marsa-linux-x86_64.AppImage --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marsa-linux-x86_64
+          path: |
+            marsa-linux-x86_64.tar.gz
+            marsa-linux-x86_64.deb
+            marsa-linux-x86_64.rpm
+            marsa-linux-x86_64.AppImage
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p marsa
+      # The portable build: one exe, nothing to install.
+      - shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist/marsa | Out-Null
+          Copy-Item target/release/marsa.exe, LICENSE, README.md dist/marsa/
+          Compress-Archive -Path dist/marsa -DestinationPath marsa-windows-x86_64.zip
+      # The installer: packaging/windows/marsa.wxs built with WiX v5. MSI
+      # versions are numeric, so a pre-release suffix ("-dev") is dropped.
+      - shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          $meta = cargo metadata --no-deps --format-version 1 | ConvertFrom-Json
+          $version = ($meta.packages | Where-Object name -eq 'marsa').version
+          $version = $version.Split('-')[0]
+          wix build packaging/windows/marsa.wxs -arch x64 -d "Version=$version" `
+            -d "BinDir=$PWD\target\release" -d "RootDir=$PWD" -o marsa-windows-x86_64.msi
+      # Check: install it silently on the runner and start the installed exe.
+      - shell: pwsh
+        run: |
+          $p = Start-Process msiexec.exe -Wait -PassThru `
+            -ArgumentList '/i', 'marsa-windows-x86_64.msi', '/qn', '/l*v', 'msi.log'
+          if ($p.ExitCode -ne 0) { Get-Content msi.log -Tail 50; exit $p.ExitCode }
+          & "$env:ProgramFiles\Marsa\marsa.exe" --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem "$env:ProgramFiles\Marsa"
+          Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Marsa.lnk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marsa-windows-x86_64
+          path: |
+            marsa-windows-x86_64.zip
+            marsa-windows-x86_64.msi
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p marsa --target aarch64-apple-darwin
+      - run: cargo build --release --locked -p marsa --target x86_64-apple-darwin
+      # One universal binary for Apple silicon and Intel Macs.
+      - run: |
+          mkdir -p dist/marsa
+          lipo -create -output dist/marsa/marsa \
+            target/aarch64-apple-darwin/release/marsa \
+            target/x86_64-apple-darwin/release/marsa
+          lipo -info dist/marsa/marsa
+          cp LICENSE README.md dist/marsa/
+          tar -C dist -czf marsa-macos-universal.tar.gz marsa
+      # Marsa.app (packaging/macos/Info.plist, an icns made from the SVG
+      # icon) in a dmg with an Applications link. Unsigned until part 6.
+      - run: |
+          brew install librsvg
+          mkdir -p marsa.iconset
+          for size in 16 32 128 256 512; do
+            rsvg-convert -w "$size" -h "$size" packaging/linux/marsa.svg \
+              -o "marsa.iconset/icon_${size}x${size}.png"
+            rsvg-convert -w "$((size * 2))" -h "$((size * 2))" packaging/linux/marsa.svg \
+              -o "marsa.iconset/icon_${size}x${size}@2x.png"
+          done
+          iconutil -c icns marsa.iconset -o marsa.icns
+          app=dmg/Marsa.app/Contents
+          mkdir -p "$app/MacOS" "$app/Resources"
+          cp dist/marsa/marsa "$app/MacOS/marsa"
+          cp marsa.icns "$app/Resources/marsa.icns"
+          cp packaging/macos/Info.plist "$app/Info.plist"
+          id=$(cargo pkgid -p marsa)
+          version=${id##*[#@]}
+          plutil -replace CFBundleShortVersionString -string "$version" "$app/Info.plist"
+          plutil -replace CFBundleVersion -string "$version" "$app/Info.plist"
+          plutil -lint "$app/Info.plist"
+          cp LICENSE README.md dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname Marsa -srcfolder dmg -ov -format UDZO marsa-macos-universal.dmg
+      # Check: mount the dmg and start the bundled binary.
+      - run: |
+          hdiutil attach marsa-macos-universal.dmg -mountpoint /tmp/marsa-dmg -nobrowse
+          ls -l /tmp/marsa-dmg /tmp/marsa-dmg/Marsa.app/Contents/Resources
+          /tmp/marsa-dmg/Marsa.app/Contents/MacOS/marsa --version
+          hdiutil detach /tmp/marsa-dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marsa-macos-universal
+          path: |
+            marsa-macos-universal.tar.gz
+            marsa-macos-universal.dmg
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: |
+          cd dist
+          sha256sum * > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" * --repo "$GITHUB_REPOSITORY" \
+            --title "Marsa $GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

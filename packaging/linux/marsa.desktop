@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Marsa
+GenericName=Terminal and remote-access client
+Comment=SSH, serial, Telnet, raw TCP and local shells in tabs
+Exec=marsa
+Icon=marsa
+Terminal=false
+Categories=System;TerminalEmulator;Network;
+Keywords=ssh;serial;telnet;sftp;terminal;console;
+StartupWMClass=marsa

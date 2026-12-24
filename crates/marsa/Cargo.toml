@@ -1,0 +1,73 @@
+[package]
+name = "marsa"
+description = "Marsa: a fast terminal and remote-access client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+arboard = { version = "3.7.0", default-features = false }
+crossterm = "0.29.0"
+directories = "6.0.0"
+egui-phosphor = { version = "0.11.0", default-features = false, features = ["regular"] }
+eframe = { version = "0.33.3", default-features = false, features = ["wgpu", "default_fonts", "wayland", "x11", "accesskit"] }
+marsa-core.workspace = true
+marsa-term.workspace = true
+rfd = "0.18"
+tokio.workspace = true
+# Not used directly: eframe without default features leaves wgpu with no
+# graphics backend, and the window panics at startup. Listing wgpu here turns
+# the native backends on (Cargo merges features). Keep the version in step
+# with eframe's wgpu.
+wgpu = { version = "27", default-features = false, features = ["std", "parking_lot", "vulkan", "metal", "dx12", "gles", "wgsl"] }
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+ttf-parser = "0.25"
+png = "0.18"
+gethostname = "1.1"
+
+# Not used directly either: on Wayland winit draws the title bar itself, and
+# without this feature it falls back to a bare frame with crude close,
+# maximize and minimize buttons. This gives the GNOME (Adwaita) look.
+[target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
+winit = { version = "0.30", default-features = false, features = ["wayland-csd-adwaita"] }
+# Files dropped on the window under Wayland, which winit does not report.
+marsa-drop.workspace = true
+
+# The icon and version details inside marsa.exe (build.rs).
+[build-dependencies]
+winresource = { version = "0.1", default-features = false }
+
+[dev-dependencies]
+marsa-core = { workspace = true, features = ["test-server"] }
+egui_kittest = { version = "0.33.3", features = ["eframe", "wgpu", "snapshot"] }
+rand = "0.10"
+russh = "0.63.1"
+
+[lints]
+workspace = true
+
+# `cargo deb -p marsa` (release workflow). Paths are relative to this crate;
+# `target/release` means the workspace's release build.
+[package.metadata.deb]
+maintainer = "majidninja <majidninja@users.noreply.github.com>"
+section = "net"
+priority = "optional"
+depends = "$auto"
+extended-description = "Terminal and remote-access client: SSH, serial, raw TCP, Telnet, SFTP and SCP in tabs and split panes."
+assets = [
+    ["target/release/marsa", "usr/bin/", "755"],
+    ["../../packaging/linux/marsa.desktop", "usr/share/applications/", "644"],
+    ["../../packaging/linux/marsa.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+    ["../../README.md", "usr/share/doc/marsa/README.md", "644"],
+]
+
+# `cargo generate-rpm -p crates/marsa` (release workflow).
+[package.metadata.generate-rpm]
+assets = [
+    { source = "target/release/marsa", dest = "/usr/bin/marsa", mode = "755" },
+    { source = "../../packaging/linux/marsa.desktop", dest = "/usr/share/applications/marsa.desktop", mode = "644" },
+    { source = "../../packaging/linux/marsa.svg", dest = "/usr/share/icons/hicolor/scalable/apps/marsa.svg", mode = "644" },
+    { source = "../../README.md", dest = "/usr/share/doc/marsa/README.md", mode = "644", doc = true },
+]

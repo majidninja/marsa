@@ -1,0 +1,90 @@
+# Changelog
+
+All notable changes to Marsa are listed here. Versions follow
+[Semantic Versioning](https://semver.org/).
+
+## Unreleased
+
+- New session window in pages (General, Connection, Forwarding, Terminal,
+  Automation), each kind with the pages it needs: what every session needs is on
+  the first, a dot marks pages with settings, and a mistake opens its page. Folders
+  can be chosen from a list.
+- SSH tunnels as a kind of new session: local, remote and SOCKS tunnels that run
+  without a tab, made in a form drawn as the way connections go, listed in Tools ▸
+  SSH tunnels. A key file can be chosen for the SSH server, and for the host behind
+  it, which Marsa then logs in to as well. They share a
+  login per server, reconnect by themselves, can start with Marsa, and show their
+  connections and traffic. Kept as `[[tunnel]]` in the profile file.
+- Forwards on `localhost` take connections on both 127.0.0.1 and ::1; before, only
+  on the one the system names first.
+- "Reconnect" in a tab's right-click menu (also "Reconnect tab" in the Session
+  menu and the command palette) connects the tab's remote sessions again in
+  place, even one that still looks alive, as after the computer slept.
+- `ssh` typed inside a session opens that server's files in the SFTP panel
+  too, beside the session's own; `exit` closes them.
+- Files dragged from a file manager are uploaded under Wayland as well. While
+  dragging, a large "Drop to upload" over the SFTP panel and a frame around the
+  window show that they can be dropped anywhere in it.
+- Selecting text with the mouse scrolls when the pointer goes above or below
+  the pane, faster the further out and the longer it is held there (up to 16
+  times).
+- The mouse wheel scrolls the history faster the longer it is turned without a
+  pause, up to 16 times. Programs that use the wheel themselves get it as before.
+- Selected text keeps its colours, on a rounded band from teal to violet with a
+  label counting the lines or characters.
+- Plain text is shown in many colours in `less`, `vi` and other full-screen
+  programs too.
+- `marsa.exe` has an icon, and Windows shows its name, version and publisher.
+
+## v0.1.0 (2026-12-18)
+
+The first public release. Downloads for Linux, Windows and macOS are on the
+GitHub release page; see [docs/manual.md](docs/manual.md#installing) for which
+file to pick.
+
+### Sessions
+
+- SSH (password, key file, agent; `~/.ssh/config` with `Include`, `Match` and
+  `ProxyJump`), host key checks against `known_hosts`, jump hosts, SOCKS5 and
+  HTTP proxies, local/remote/dynamic tunnels, X11 forwarding.
+- Serial (baud, data bits, parity, stop bits, flow control, port list), raw
+  TCP, Telnet, and local shells.
+- Sessions that stay up: SSH keep-alives that never give up, and dropped
+  sessions reconnect by themselves.
+- Miftah: answers password prompts inside a session (sudo, su, nested SSH)
+  from saved users.
+
+### Window
+
+- Tabs named after their profile, split panes, a session tree with folders,
+  quick connect bar, command palette, menus and toolbar, start page.
+- GPU-drawn terminal: 256 and true colour, bold/italic/underline, cursor
+  shapes and blink settings, scrollbar with search hits, Ctrl+wheel zoom.
+- Colour schemes: built-in (Solarized, Dracula, Gruvbox, Nord, One Dark,
+  Tango) and imported iTerm2 `.itermcolors` files; colours in plain output.
+- Scrollback search (plain and regex), right-click menu, middle-click paste,
+  a confirmation window for pastes of several lines.
+- Settings in pages (General, Appearance, Output colours, Mouse, Keyboard
+  shortcuts, Miftah), with shortcuts you can record yourself.
+- Broadcast input, snippets, macros, triggers, session logging.
+
+### Files
+
+- SFTP panel that follows the shell's directory, with a transfer queue and
+  editing of remote files in a local editor.
+- SCP, and XMODEM, YMODEM and ZMODEM (with auto-start) over any session.
+
+### Moving in
+
+- Import from OpenSSH config, PuTTY and MobaXterm; encrypted export and
+  import of profiles.
+- Optional check for a newer release at start (off by default; nothing is
+  downloaded by itself).
+
+### Known limitations
+
+- Packages are not signed: macOS needs right-click > Open the first time,
+  and Windows SmartScreen may ask for confirmation.
+- x86_64 only on Linux and Windows (macOS builds are universal).
+- WindTerm session import and MobaXterm serial bookmarks are not supported
+  yet; font ligatures are not drawn.

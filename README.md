@@ -1,0 +1,134 @@
+<div align="center">
+
+<img src="packaging/linux/marsa.svg" width="96" alt="Marsa icon">
+
+# Marsa
+
+**One harbor for all your servers.**
+
+SSH, SFTP, tunnels, serial, Telnet and local shells in one fast native app.<br>
+Written in Rust, for Linux, Windows and macOS.
+
+[![Release](https://img.shields.io/github/v/release/majidninja/marsa?color=138072)](https://github.com/majidninja/marsa/releases/latest)
+[![License: GPL v3+](https://img.shields.io/badge/license-GPLv3%2B-138072)](LICENSE)
+![Platforms](https://img.shields.io/badge/Linux%20%C2%B7%20Windows%20%C2%B7%20macOS-2b3a55)
+
+[**Download**](#download) · [**Features**](#features) · [**Manual**](docs/manual.md) · [**Changelog**](CHANGELOG.md)
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/home-light.png">
+  <img src="docs/images/home.png" alt="Marsa's start page: saved sessions in a tree, a quick connect bar and a card for each kind of session">
+</picture>
+
+</div>
+
+Marsa (مرسى, Arabic for "harbor") is a terminal and remote-access client for
+system administrators, developers and network engineers. Your servers, routers
+and console cables sit in one session tree, and tabs, splits, search and logging
+work the same way for all of them.
+
+## Highlights
+
+### Miftah: passwords at the prompt
+
+<img src="docs/images/miftah.png" alt="A key label after a password prompt, offering to fill the password of postgres">
+
+You run `su - postgres`, and Marsa already knows whose password is wanted. Press
+Enter and it is typed for you, from your system's keychain. It works for `sudo`,
+`su` and `ssh` inside a session, and in several languages. When a connection drops,
+Marsa reconnects and takes you back to the user you had become.
+[How it works](docs/manual.md#miftah-passwords-inside-a-session)
+
+### Tunnels you can see
+
+<img src="docs/images/tunnel.png" alt="The SSH tunnel form, with a picture of the connection from this computer through the SSH server to a database">
+
+Local, remote and SOCKS tunnels are drawn the way the connection goes, so there
+is no `-L` or `-R` to remember. They run without a tab, reconnect by themselves
+and can start with Marsa.
+
+### Output that is easy to read
+
+<img src="docs/images/colours.png" alt="Plain server output with addresses, dates, sizes, warnings and errors in colour">
+
+Errors, warnings, addresses, paths and dates get colours even when the program
+prints plain text, in `less` and `vi` too. Choose the colours and add words of
+your own.
+
+### Files beside the shell
+
+<img src="docs/images/sftp.png" alt="The SFTP panel beside a terminal, with several files selected">
+
+The SFTP panel follows the shell's directory. Drag files in, queue transfers, or
+edit a remote file in your own editor.
+
+## Features
+
+| | |
+|---|---|
+| **Connect** | SSH, serial, Telnet, raw TCP, local shells |
+| **SSH** | Passwords, keys and agent, `~/.ssh/config`, jump hosts, SOCKS5 and HTTP proxies, X11 forwarding |
+| **Transfer files** | SFTP, SCP, XMODEM, YMODEM, ZMODEM |
+| **Organise** | Session folders, tabs, split panes, quick connect, command palette |
+| **Automate** | Type into many panes at once, snippets, macros, login steps, highlight and notify rules |
+| **Terminal** | GPU-drawn, true colour, regex search, links, session logs, timestamps, hex view |
+| **Make it yours** | Built-in colour schemes, iTerm2 and Windows Terminal imports, your own shortcuts |
+
+**Careful with secrets.** Saved passwords live in the operating system's
+keychain, never in Marsa's config files. Unknown host keys are never accepted
+silently. The check for new versions is off until you turn it on.
+
+## Download
+
+| System | File |
+|---|---|
+| **Windows** | [Installer (.msi)](https://github.com/majidninja/marsa/releases/latest/download/marsa-windows-x86_64.msi) · [Portable (.zip)](https://github.com/majidninja/marsa/releases/latest/download/marsa-windows-x86_64.zip) |
+| **macOS 11+** | [Apple silicon and Intel (.dmg)](https://github.com/majidninja/marsa/releases/latest/download/marsa-macos-universal.dmg) |
+| **Debian, Ubuntu** | [.deb](https://github.com/majidninja/marsa/releases/latest/download/marsa-linux-x86_64.deb) |
+| **Fedora, RHEL, openSUSE** | [.rpm](https://github.com/majidninja/marsa/releases/latest/download/marsa-linux-x86_64.rpm) |
+| **Any Linux** | [AppImage](https://github.com/majidninja/marsa/releases/latest/download/marsa-linux-x86_64.AppImage) · [.tar.gz](https://github.com/majidninja/marsa/releases/latest/download/marsa-linux-x86_64.tar.gz) |
+
+Linux and Windows builds are for x86_64. The packages are not signed yet: on
+macOS, open Marsa the first time with right-click > Open; on Windows, SmartScreen
+may ask for confirmation. More in the [manual](docs/manual.md#installing).
+
+## Moving from another client?
+
+Bring your sessions with you:
+
+```sh
+marsa import openssh                    # hosts from ~/.ssh/config
+marsa import putty sessions.reg         # a PuTTY registry export
+marsa import mobaxterm export.mxtsessions
+```
+
+## Also on the command line
+
+```sh
+marsa ssh admin@10.0.0.5
+marsa serial /dev/ttyUSB0 115200
+marsa scp backup.tar.gz admin@10.0.0.5:/tmp/
+```
+
+## Build from source
+
+With Rust 1.88 or later:
+
+```sh
+git clone https://github.com/majidninja/marsa.git
+cd marsa
+cargo build --release    # the program is target/release/marsa
+```
+
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the code is laid out.
+
+## Contributing
+
+Marsa is young and moving fast. Bug reports and ideas are welcome in the
+[issues](https://github.com/majidninja/marsa/issues). For code, please read
+[CONTRIBUTING.md](CONTRIBUTING.md) and the [Contributor License Agreement](CLA.md)
+first.
+
+## License
+
+[GNU General Public License v3.0 or later](LICENSE).

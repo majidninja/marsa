@@ -1,0 +1,42 @@
+# Sample sessions for the offscreen screenshots (`scripts/screenshots.sh`).
+
+[[profile]]
+name = "web-1"
+group = "Production/Web"
+protocol = "ssh"
+host = "web1.example.com"
+user = "deploy"
+
+[[profile]]
+name = "web-2"
+group = "Production/Web"
+protocol = "ssh"
+host = "web2.example.com"
+user = "deploy"
+
+[[profile]]
+name = "db-primary"
+group = "Production"
+protocol = "ssh"
+host = "db.example.com"
+user = "postgres"
+
+[[profile]]
+name = "switch-core"
+group = "Lab"
+protocol = "telnet"
+host = "10.0.0.2"
+port = 23
+
+[[profile]]
+name = "router console"
+group = "Lab"
+protocol = "serial"
+device = "/dev/ttyUSB0"
+baud = 115200
+
+[[profile]]
+name = "staging"
+protocol = "ssh"
+host = "staging.example.com"
+user = "admin"

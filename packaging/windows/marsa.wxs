@@ -1,0 +1,32 @@
+<!--
+  Windows installer for Marsa (WiX v5 schema). Built by the release workflow:
+    wix build packaging/windows/marsa.wxs -arch x64 -d Version=0.1.0
+      -d BinDir=<dir with marsa.exe> -d RootDir=<repository> -o marsa.msi
+  The UpgradeCode never changes: it lets a newer MSI replace an older one.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Marsa" Manufacturer="Marsa" Version="$(var.Version)"
+           UpgradeCode="6F3A2B9E-4C1D-4E8A-9B7F-2D5C8E1A3F60" Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Marsa is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Marsa">
+        <Component>
+          <File Id="MarsaExe" Source="$(var.BinDir)\marsa.exe" KeyPath="yes">
+            <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="Marsa"
+                      Description="Terminal and remote-access client"
+                      WorkingDirectory="INSTALLFOLDER" Advertise="no" />
+          </File>
+        </Component>
+        <Component>
+          <File Id="License" Source="$(var.RootDir)\LICENSE" Name="LICENSE.txt" KeyPath="yes" />
+        </Component>
+        <Component>
+          <File Id="Readme" Source="$(var.RootDir)\README.md" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+  </Package>
+</Wix>
