@@ -4107,6 +4107,7 @@ impl App {
                 ui.heading(format!("Marsa {}", env!("CARGO_PKG_VERSION")));
                 ui.label("Terminal and remote-access client.");
                 ui.label("SSH, SFTP, serial, Telnet and raw TCP.");
+                ui.label("Copyright (C) 2026 Majid Ali");
                 ui.label("Licensed under the GNU GPL, version 3 or later.");
                 ui.hyperlink(env!("CARGO_PKG_REPOSITORY"));
             });

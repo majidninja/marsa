@@ -34,6 +34,8 @@ All notable changes to Marsa are listed here. Versions follow
   label counting the lines or characters.
 - Plain text is shown in many colours in `less`, `vi` and other full-screen
   programs too.
+- Every package includes the license and `THIRD-PARTY-LICENSES.txt`, the licenses
+  of the libraries and fonts Marsa is built with.
 - `marsa.exe` has an icon, and Windows shows its name, version and publisher.
 
 ## v0.1.0 (2026-12-18)

@@ -23,6 +23,9 @@
           <File Id="License" Source="$(var.RootDir)\LICENSE" Name="LICENSE.txt" KeyPath="yes" />
         </Component>
         <Component>
+          <File Id="ThirdPartyLicenses" Source="$(var.RootDir)\THIRD-PARTY-LICENSES.txt" KeyPath="yes" />
+        </Component>
+        <Component>
           <File Id="Readme" Source="$(var.RootDir)\README.md" KeyPath="yes" />
         </Component>
       </Directory>

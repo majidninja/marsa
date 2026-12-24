@@ -131,4 +131,9 @@ first.
 
 ## License
 
-[GNU General Public License v3.0 or later](LICENSE).
+Copyright (C) 2026 Majid Ali
+
+Marsa is free software under the
+[GNU General Public License v3.0 or later](LICENSE), and comes without any
+warranty. The libraries and fonts it is built with keep their own licenses, listed
+in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).

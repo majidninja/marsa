@@ -19,7 +19,7 @@ fn main() {
         .set("FileDescription", "Marsa")
         .set("CompanyName", "Marsa")
         .set("Comments", env!("CARGO_PKG_DESCRIPTION"))
-        .set("LegalCopyright", "GPL-3.0-or-later")
+        .set("LegalCopyright", "Copyright (C) 2026 Majid Ali. GPL-3.0-or-later")
         .set("InternalName", "marsa")
         .set("OriginalFilename", "marsa.exe");
     resource.compile().expect("the Windows resources (icon, version) must compile");

@@ -24,7 +24,7 @@ jobs:
       - run: cargo build --release --locked -p marsa
       - run: |
           mkdir -p dist/marsa
-          cp target/release/marsa LICENSE README.md dist/marsa/
+          cp target/release/marsa LICENSE THIRD-PARTY-LICENSES.txt README.md dist/marsa/
           tar -C dist -czf marsa-linux-x86_64.tar.gz marsa
       # Packaging metadata: [package.metadata.deb] / [package.metadata.generate-rpm]
       # in crates/marsa/Cargo.toml.
@@ -42,7 +42,8 @@ jobs:
           ARCH: x86_64
         run: |
           mkdir -p AppDir/usr/bin AppDir/usr/share/applications
-          mkdir -p AppDir/usr/share/icons/hicolor/scalable/apps
+          mkdir -p AppDir/usr/share/icons/hicolor/scalable/apps AppDir/usr/share/doc/marsa
+          cp LICENSE THIRD-PARTY-LICENSES.txt AppDir/usr/share/doc/marsa/
           cp target/release/marsa AppDir/usr/bin/
           cp packaging/linux/marsa.desktop AppDir/
           cp packaging/linux/marsa.desktop AppDir/usr/share/applications/
@@ -77,7 +78,7 @@ jobs:
       - shell: pwsh
         run: |
           New-Item -ItemType Directory dist/marsa | Out-Null
-          Copy-Item target/release/marsa.exe, LICENSE, README.md dist/marsa/
+          Copy-Item target/release/marsa.exe, LICENSE, THIRD-PARTY-LICENSES.txt, README.md dist/marsa/
           Compress-Archive -Path dist/marsa -DestinationPath marsa-windows-x86_64.zip
       # The installer: packaging/windows/marsa.wxs built with WiX v5. MSI
       # versions are numeric, so a pre-release suffix ("-dev") is dropped.
@@ -124,7 +125,7 @@ jobs:
             target/aarch64-apple-darwin/release/marsa \
             target/x86_64-apple-darwin/release/marsa
           lipo -info dist/marsa/marsa
-          cp LICENSE README.md dist/marsa/
+          cp LICENSE THIRD-PARTY-LICENSES.txt README.md dist/marsa/
           tar -C dist -czf marsa-macos-universal.tar.gz marsa
       # Marsa.app (packaging/macos/Info.plist, an icns made from the SVG
       # icon) in a dmg with an Applications link. Unsigned until part 6.
@@ -148,7 +149,8 @@ jobs:
           plutil -replace CFBundleShortVersionString -string "$version" "$app/Info.plist"
           plutil -replace CFBundleVersion -string "$version" "$app/Info.plist"
           plutil -lint "$app/Info.plist"
-          cp LICENSE README.md dmg/
+          cp LICENSE THIRD-PARTY-LICENSES.txt "$app/Resources/"
+          cp LICENSE THIRD-PARTY-LICENSES.txt README.md dmg/
           ln -s /Applications dmg/Applications
           hdiutil create -volname Marsa -srcfolder dmg -ov -format UDZO marsa-macos-universal.dmg
       # Check: mount the dmg and start the bundled binary.

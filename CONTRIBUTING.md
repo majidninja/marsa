@@ -23,4 +23,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
+After changing dependencies, run `scripts/third-party-licenses.py`: it updates
+`THIRD-PARTY-LICENSES.txt`, which ships with every package.
+
 CI runs the same checks on every push.

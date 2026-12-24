@@ -51,6 +51,7 @@ workspace = true
 # `cargo deb -p marsa` (release workflow). Paths are relative to this crate;
 # `target/release` means the workspace's release build.
 [package.metadata.deb]
+copyright = "2026, Majid Ali"
 maintainer = "majidninja <majidninja@users.noreply.github.com>"
 section = "net"
 priority = "optional"
@@ -61,6 +62,8 @@ assets = [
     ["../../packaging/linux/marsa.desktop", "usr/share/applications/", "644"],
     ["../../packaging/linux/marsa.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
     ["../../README.md", "usr/share/doc/marsa/README.md", "644"],
+    ["../../LICENSE", "usr/share/doc/marsa/LICENSE", "644"],
+    ["../../THIRD-PARTY-LICENSES.txt", "usr/share/doc/marsa/THIRD-PARTY-LICENSES.txt", "644"],
 ]
 
 # `cargo generate-rpm -p crates/marsa` (release workflow).
@@ -70,4 +73,6 @@ assets = [
     { source = "../../packaging/linux/marsa.desktop", dest = "/usr/share/applications/marsa.desktop", mode = "644" },
     { source = "../../packaging/linux/marsa.svg", dest = "/usr/share/icons/hicolor/scalable/apps/marsa.svg", mode = "644" },
     { source = "../../README.md", dest = "/usr/share/doc/marsa/README.md", mode = "644", doc = true },
+    { source = "../../LICENSE", dest = "/usr/share/licenses/marsa/LICENSE", mode = "644" },
+    { source = "../../THIRD-PARTY-LICENSES.txt", dest = "/usr/share/licenses/marsa/THIRD-PARTY-LICENSES.txt", mode = "644" },
 ]
