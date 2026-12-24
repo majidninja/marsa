@@ -3,7 +3,7 @@
 All notable changes to Marsa are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## v0.2.0 (2026-12-24)
 
 - New session window in pages (General, Connection, Forwarding, Terminal,
   Automation), each kind with the pages it needs: what every session needs is on
@@ -40,9 +40,7 @@ All notable changes to Marsa are listed here. Versions follow
 
 ## v0.1.0 (2026-12-18)
 
-The first public release. Downloads for Linux, Windows and macOS are on the
-GitHub release page; see [docs/manual.md](docs/manual.md#installing) for which
-file to pick.
+The first release.
 
 ### Sessions
 
