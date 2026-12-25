@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 470" width="1000" height="470" role="img" aria-labelledby="t d" font-family="Segoe UI, Ubuntu, Helvetica, Arial, sans-serif">
+<title id="t">How Marsa protects a session from quantum computers</title>
+<desc id="d">Traffic between your computer and the server passes through two layers of encryption, X25519 and ML-KEM. Someone records it today. Years later a quantum computer breaks the X25519 layer, but the ML-KEM layer holds and the recording stays unreadable.</desc>
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#10161d"/><stop offset="1" stop-color="#181a2b"/></linearGradient>
+<linearGradient id="pipe" x1="0" x2="1"><stop offset="0" stop-color="#2db2a6"/><stop offset="1" stop-color="#8b7cf6"/></linearGradient>
+<radialGradient id="glow"><stop offset="0" stop-color="#8b7cf6" stop-opacity=".45"/><stop offset="1" stop-color="#8b7cf6" stop-opacity="0"/></radialGradient>
+<clipPath id="tube"><rect x="236" y="104" width="528" height="52" rx="26"/></clipPath>
+</defs>
+<style>
+text{fill:#e8edf2}.dim{fill:#97a3b3}.mono{font-family:Consolas,Menlo,DejaVu Sans Mono,monospace}
+.p{animation:go 4s linear infinite}@keyframes go{from{transform:translateX(-40px)}to{transform:translateX(560px)}}
+.b{animation:back 5s linear infinite}@keyframes back{from{transform:translateX(560px)}to{transform:translateX(-40px)}}
+.tap{stroke-dasharray:4 7;animation:tap 1s linear infinite}@keyframes tap{to{stroke-dashoffset:-11}}
+.rec{animation:blink 1.6s ease-in-out infinite}@keyframes blink{50%{opacity:.25}}
+.o{transform-box:fill-box;transform-origin:center;animation:spin 7s linear infinite}.o2{animation-duration:11s;animation-direction:reverse}@keyframes spin{to{transform:rotate(360deg)}}
+.beam{stroke-dasharray:10 12;animation:beam .8s linear infinite}@keyframes beam{to{stroke-dashoffset:-22}}
+.hold{animation:hold 3.2s ease-in-out infinite}@keyframes hold{50%{stroke-opacity:1;stroke-width:5}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+<rect width="1000" height="470" rx="18" fill="url(#bg)"/>
+<text x="40" y="46" font-size="14" letter-spacing="3" fill="#2db2a6" style="fill:#2db2a6">TODAY</text>
+<g stroke="#2db2a6" stroke-width="3" fill="#15202a"><rect x="84" y="88" width="112" height="74" rx="8"/><path d="M66 174h148l-10 12H76z"/></g><text x="102" y="122" class="mono" font-size="17" style="fill:#2db2a6">$ ssh</text><rect x="102" y="134" width="11" height="15" fill="#2db2a6" class="rec"/>
+<text x="140" y="214" text-anchor="middle" font-size="16" font-weight="600">Marsa</text>
+<g stroke="#8b7cf6" stroke-width="3" fill="#1d1c33"><rect x="806" y="84" width="108" height="28" rx="6"/><rect x="806" y="118" width="108" height="28" rx="6"/><rect x="806" y="152" width="108" height="28" rx="6"/></g><circle cx="824" cy="98" r="4" fill="#2db2a6"/><path d="M842 98h54" stroke="#4a4870" stroke-width="3"/><circle cx="824" cy="132" r="4" fill="#2db2a6"/><path d="M842 132h54" stroke="#4a4870" stroke-width="3"/><circle cx="824" cy="166" r="4" fill="#2db2a6"/><path d="M842 166h54" stroke="#4a4870" stroke-width="3"/>
+<text x="860" y="214" text-anchor="middle" font-size="16" font-weight="600">Your server</text>
+<rect x="226" y="94" width="548" height="72" rx="36" fill="none" stroke="url(#pipe)" stroke-width="3" class="hold" stroke-opacity=".75"/><rect x="236" y="104" width="528" height="52" rx="26" fill="#0c1117" stroke="#4d6b7c" stroke-width="2"/>
+<g clip-path="url(#tube)" class="mono" font-size="14">
+<text class="p" x="216" y="125" style="fill:#2db2a6;animation-delay:0.00s">a5 4d</text>
+<text class="p" x="216" y="125" style="fill:#2db2a6;animation-delay:-0.67s">ca 18</text>
+<text class="p" x="216" y="125" style="fill:#2db2a6;animation-delay:-1.33s">25 30</text>
+<text class="p" x="216" y="125" style="fill:#2db2a6;animation-delay:-2.00s">bb 1d</text>
+<text class="p" x="216" y="125" style="fill:#2db2a6;animation-delay:-2.67s">6d 13</text>
+<text class="p" x="216" y="125" style="fill:#2db2a6;animation-delay:-3.33s">2c de</text>
+<text class="b" x="216" y="146" style="fill:#8b7cf6;animation-delay:0.00s">d6 23</text>
+<text class="b" x="216" y="146" style="fill:#8b7cf6;animation-delay:-0.83s">7b 2e</text>
+<text class="b" x="216" y="146" style="fill:#8b7cf6;animation-delay:-1.67s">d9 1e</text>
+<text class="b" x="216" y="146" style="fill:#8b7cf6;animation-delay:-2.50s">3f 72</text>
+<text class="b" x="216" y="146" style="fill:#8b7cf6;animation-delay:-3.33s">1f cb</text>
+<text class="b" x="216" y="146" style="fill:#8b7cf6;animation-delay:-4.17s">19 71</text>
+</g>
+<text x="500" y="76" text-anchor="middle" font-size="17" font-weight="600">Two locks on every byte: <tspan style="fill:#8fb3c7">X25519</tspan> and <tspan style="fill:#8b7cf6">ML-KEM</tspan></text>
+<path d="M500 170v60" stroke="#f0716b" stroke-width="2.5" class="tap" fill="none"/><circle cx="522" cy="212" r="6" fill="#f0716b" class="rec"/><text x="536" y="217" font-size="14" class="dim">someone records it</text>
+<path d="M40 252H960" stroke="#2c3442" stroke-width="1.5"/>
+<text x="40" y="288" font-size="14" letter-spacing="3" style="fill:#8b7cf6">ONE DAY</text>
+<circle cx="140" cy="362" r="92" fill="url(#glow)"/>
+<g fill="none" stroke="#8b7cf6" stroke-width="2.5"><g transform="rotate(0 140 362)"><ellipse cx="140" cy="362" rx="56" ry="20"/></g><g transform="rotate(60 140 362)"><ellipse cx="140" cy="362" rx="56" ry="20"/></g><g transform="rotate(120 140 362)"><ellipse cx="140" cy="362" rx="56" ry="20"/></g></g>
+<g class="o"><circle cx="140" cy="362" r="56" fill="none"/><circle cx="196" cy="362" r="5" fill="#fff"/></g><g class="o o2"><circle cx="140" cy="362" r="56" fill="none"/><circle cx="140" cy="306" r="5" fill="#2db2a6"/></g><circle cx="140" cy="362" r="10" fill="#8b7cf6"/>
+<text x="140" y="446" text-anchor="middle" font-size="16" font-weight="600">Quantum computer</text>
+<path d="M212 362H392" stroke="#8b7cf6" stroke-width="4" class="beam"/>
+<g><rect x="400" y="316" width="96" height="92" rx="12" fill="#1a1f29" stroke="#5b6b7a" stroke-width="2.5" stroke-dasharray="9 7"/><path d="M434 356v-10a14 14 0 0 1 27-5" fill="none" stroke="#8fb3c7" stroke-width="4"/><rect x="428" y="356" width="40" height="30" rx="5" fill="#5b6b7a"/></g><text x="448" y="432" text-anchor="middle" font-size="15" class="dim">X25519: broken</text>
+<path d="M500 362H548" stroke="#8b7cf6" stroke-width="4" class="beam"/>
+<g><rect x="556" y="316" width="96" height="92" rx="12" fill="#13292b" stroke="#2db2a6" stroke-width="3.5" class="hold" stroke-opacity=".8"/><path d="M590 356v-12a14 14 0 0 1 28 0v12" fill="none" stroke="#2db2a6" stroke-width="4"/><rect x="584" y="356" width="40" height="30" rx="5" fill="#2db2a6"/></g><text x="604" y="432" text-anchor="middle" font-size="15" font-weight="600" style="fill:#2db2a6">ML-KEM: holds</text>
+<path d="M660 362h24" stroke="#4a5566" stroke-width="3"/>
+<rect x="692" y="306" width="268" height="112" rx="12" fill="#0c1117" stroke="#2c3442" stroke-width="2"/><g class="mono" font-size="14">
+<text x="712" y="334" class="dim">17 44 94 d6 49 3c 9d 5c 34</text>
+<text x="712" y="354" class="dim">60 be 31 20 1e 69 fe da a0</text>
+<text x="712" y="374" class="dim">ee e8 b9 99 7f 5c 7c 29 99</text>
+</g><text x="712" y="403" font-size="16" font-weight="600">Still unreadable.</text></svg>
