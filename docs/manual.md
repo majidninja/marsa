@@ -122,6 +122,7 @@ On macOS, Cmd replaces Ctrl+Shift in the shortcuts below.
 | Ctrl+Shift+C / Ctrl+Shift+V | Copy the selection / paste |
 | Ctrl+Shift+F | Find in scrollback (Enter next, Shift+Enter previous, Esc closes) |
 | Ctrl+Shift+B | Show or hide the session tree |
+| Ctrl+Shift+L | Lock Marsa until you type your password (see [Lock screen](#lock-screen)) |
 | Ctrl+Shift+P | The command palette |
 
 The easiest way to change them is Edit ▸ Marsa settings ▸ Keyboard
@@ -253,7 +254,8 @@ filter, Up/Down to choose, Enter to run, Esc to close. The commands:
 | Edit highlight and notify rules | Words to colour in the output, or to be told about |
 | SSH tunnels | The Tunnels window: saved tunnels that run without a tab, see "Tunnels" |
 | New SSH key (post-quantum) | Makes a key pair to log in with and shows the line for the server (see [Post-quantum SSH](#post-quantum-ssh)) |
-| Marsa settings | The settings window (Edit menu, or the gear at the right of the toolbar), in pages: General (start page or local shell, the local shell, SFTP, the update check), Appearance (theme, terminal colours, font size and file), Output colours, Mouse, Miftah (its switches and saved users) |
+| Lock Marsa | Hides the window behind a black screen until you type your password (Ctrl+Shift+L, Cmd+L on macOS); without one yet, opens the page to choose it (see [Lock screen](#lock-screen)) |
+| Marsa settings | The settings window (Edit menu, or the gear at the right of the toolbar), in pages: General (start page or local shell, the local shell, SFTP, the update check), Appearance (theme, terminal colours, font size and file), Output colours, Mouse, Keyboard shortcuts, Miftah (its switches and saved users), Lock screen |
 | Miftah: saved passwords and their settings | The settings window, where Miftah's label and save offer are switched and saved passwords are listed and deleted (see "Miftah: passwords inside a session") |
 | Line timestamps on/off | Starts each output line with its time |
 | Colours in plain output on/off | Shows text the program left uncoloured in many colours (numbers, paths, addresses, times, errors, successes); see "Colours in plain output" |
@@ -475,6 +477,27 @@ offer_saving = true   # ask to save a password that worked (default true)
 restore = true        # after a reconnect, go back to the user you had become
 saved = ["postgres@db-prod", "root@web-1"]
 ```
+
+### Lock screen
+
+Marsa can hide your sessions while you are away. Choose a password in
+**Settings ▸ Lock screen**; there is no lock until you do. Then a black window
+asks for it:
+
+- after 60 minutes without a key or the mouse in Marsa, whether you left the
+  computer or work in another program. Choose other minutes, or 0 for never;
+- when you choose **Tools ▸ Lock Marsa** (`Ctrl+Shift+L`, `Cmd+L` on macOS);
+- when Marsa opens, unless you untick it.
+
+Sessions, tunnels and transfers go on while it is locked; no key, paste or
+dropped file reaches them. After three wrong passwords you wait before the next
+try, longer each time.
+
+Marsa keeps only a salted Argon2id hash, in the `[lock]` table of
+`profiles.toml`, and leaves it out of exports. **Forgot the password?** Close
+Marsa (this ends its sessions) and delete the `[lock]` table. So the lock stops
+people who walk up to your computer, not someone who can already open your
+files: lock the computer itself too.
 
 ## File transfer
 

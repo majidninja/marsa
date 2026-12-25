@@ -44,6 +44,7 @@ use crate::keygen_view;
 use crate::keymap::{self, Keymap};
 use crate::keys;
 use crate::link_open;
+use crate::lock_screen::{self, Guard};
 use crate::marking;
 use crate::miftah_watch::{Change, Label, Notice, View as MiftahView, Watch};
 use crate::mouse;
@@ -129,6 +130,7 @@ impl App {
             folders,
             appearance,
             updates,
+            lock,
             keys,
             snippets,
             highlights,
@@ -200,6 +202,7 @@ impl App {
             appearance_window: None,
             bundle_window: None,
             keygen_window: None,
+            guard: Guard::new(lock),
             clipboard_ask: None,
             paste_ask: None,
             snippet_window: None,
@@ -428,6 +431,8 @@ struct App {
     highlight_window: Option<(Vec<highlight_edit::Row>, Option<String>)>,
     /// The window editing `appearance`, while open, and what is wrong with it.
     appearance_window: Option<(appearance_edit::Form, Option<String>)>,
+    /// The lock screen, and when it comes up.
+    guard: Guard,
     /// The encrypted export/import window, while open (palette).
     bundle_window: Option<bundle_view::Form>,
     keygen_window: Option<keygen_view::Form>,
@@ -1391,8 +1396,9 @@ impl Term {
 }
 
 impl eframe::App for App {
-    fn raw_input_hook(&mut self, _ctx: &egui::Context, input: &mut egui::RawInput) {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
         self.file_drop.feed(input);
+        self.guard.feed(ctx, input);
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
@@ -1425,6 +1431,10 @@ impl eframe::App for App {
             if let Some(notice) = update_check::notice(env!("CARGO_PKG_VERSION"), found) {
                 self.notice = Some(notice);
             }
+        }
+        if self.guard.is_locked() {
+            self.locked(ctx, now);
+            return;
         }
         let (events, mods) = ctx.input(|i| (i.events.clone(), i.modifiers));
         let mut keyboard = Vec::with_capacity(events.len());
@@ -2580,6 +2590,7 @@ impl App {
             Some(tab) => tab.item.leaves().iter().map(|term| term.id).collect(),
             None => Vec::new(),
         };
+        let locked = self.guard.is_locked();
         let mut attention = false;
         for tab in self.tabs.iter_mut() {
             for term in tab.item.leaves_mut() {
@@ -2587,7 +2598,7 @@ impl App {
                     term.pane.watch(&self.highlights);
                     term.watching = self.highlights_version;
                 }
-                let seen = focused && in_view.contains(&term.id);
+                let seen = focused && !locked && in_view.contains(&term.id);
                 if !term.pane.take_alerts().is_empty() {
                     attention |= !focused;
                     term.alerted |= !seen;
@@ -2752,6 +2763,19 @@ impl App {
         if form.is_some() {
             self.transfer = form;
         }
+    }
+
+    /// The locked window: sessions, tunnels and transfers go on, and nothing
+    /// of them is shown, not even the terminal's title.
+    fn locked(&mut self, ctx: &egui::Context, now: f64) {
+        if self.title.take().is_some() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(APP_NAME.to_owned()));
+        }
+        for hosts in self.sftp.values_mut() {
+            hosts.poll();
+        }
+        self.reconnect(ctx, false, now);
+        self.guard.show(ctx, &self.runtime);
     }
 
     /// Reconnect the panes whose wait is over, and the focused one if it
@@ -3097,11 +3121,19 @@ impl App {
                 self.highlight_window = Some((highlight_edit::rows(&self.highlights), None));
                 return;
             }
-            Command::Appearance | Command::MiftahPasswords => {
+            // Without a password yet: the page to choose one.
+            Command::Lock if self.guard.lock() => {
+                ctx.request_repaint();
+                return;
+            }
+            Command::Appearance | Command::MiftahPasswords | Command::Lock => {
                 let (appearance, check) = (&self.appearance, self.updates.check);
                 let mut form = appearance_edit::form(appearance, check, &self.keys, !ALT_IS_META);
-                if command == Command::MiftahPasswords {
-                    form.tab = appearance_edit::Tab::Miftah;
+                form.lock = lock_screen::Form::new(&self.guard.settings);
+                match command {
+                    Command::MiftahPasswords => form.tab = appearance_edit::Tab::Miftah,
+                    Command::Lock => form.tab = appearance_edit::Tab::Lock,
+                    _ => {}
                 }
                 self.appearance_window = Some((form, None));
                 return;
@@ -4485,6 +4517,7 @@ impl App {
             folders: self.folders.clone(),
             appearance: self.appearance.clone(),
             updates: self.updates.clone(),
+            lock: self.guard.settings.clone(),
             keys: self.keys.clone(),
             snippets: self.snippets.clone(),
             highlights: self.highlights.clone(),
@@ -4502,6 +4535,7 @@ impl App {
             folders: self.folders.clone(),
             appearance: self.appearance.clone(),
             updates: self.updates.clone(),
+            lock: self.guard.settings.clone(),
             keys: self.keys.clone(),
             snippets: self.snippets.clone(),
             highlights: self.highlights.clone(),
@@ -4535,6 +4569,7 @@ impl App {
             folders,
             appearance,
             updates: _,
+            lock: _,
             keys: _,
             snippets,
             highlights,
@@ -4780,8 +4815,11 @@ impl App {
                     Some(path) => fonts::load_file(path).map(|_| appearance),
                     None => Ok(appearance),
                 });
+            let checked = checked
+                .and_then(|appearance| Ok((appearance, form.lock.checked(&self.guard.settings)?)));
             match checked {
-                Ok(appearance) => {
+                Ok((appearance, lock)) => {
+                    self.guard.settings = lock;
                     if appearance.font != self.appearance.font {
                         let (has_bold, _) = install_fonts(ctx, appearance.font.as_deref());
                         self.has_bold = has_bold;

@@ -13,6 +13,10 @@ All notable changes to Marsa are listed here. Versions follow
   protected.
 - "Refuse a server without it" (`post_quantum_only`) in a session's settings.
 - A known server is asked for the type of key it is known by.
+- Lock screen: after an hour away (or another time), or with Ctrl+Shift+L, Marsa
+  shows a black window until you type your password. Sessions go on behind it.
+  Off until you choose a password in Settings ▸ Lock screen.
+- `profiles.toml` is written so that only you can read it (Linux, macOS).
 
 ## v0.2.1 (2026-12-25)
 

@@ -173,7 +173,9 @@ struct Secrets {
 
 impl Contents {
     pub fn to_text(&self) -> String {
-        let mut text = self.file.to_toml();
+        // The lock belongs to this computer, and its password to nobody else.
+        let file = ProfileFile { lock: Default::default(), ..self.file.clone() };
+        let mut text = file.to_toml();
         if !self.secrets.is_empty() {
             let secrets = Secrets { secrets: self.secrets.clone() };
             text.push('\n');
@@ -193,6 +195,20 @@ impl Contents {
 mod tests {
     use super::*;
     use crate::secrets::SecretKind;
+
+    #[test]
+    fn the_lock_stays_here() {
+        let mut file = ProfileFile::default();
+        file.lock.set_password("mine").unwrap();
+        assert_eq!(ProfileFile::parse(&file.to_toml()).unwrap(), file);
+        let text = Contents { file: file.clone(), secrets: Vec::new() }.to_text();
+        assert!(!text.contains("lock") && !text.contains(&file.lock.password));
+        let lock = file.lock.clone();
+        let mut other = ProfileFile::default();
+        other.lock.set_password("theirs").unwrap();
+        file.absorb(other);
+        assert_eq!(file.lock, lock);
+    }
 
     #[test]
     fn contents_carry_secrets_after_the_profile_file() {

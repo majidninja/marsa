@@ -84,6 +84,8 @@ pub struct Form {
     pub taking: Option<(&'static str, keymap::Chord)>,
     /// Why the keys pressed were not taken.
     pub keys_note: Option<String>,
+    /// The lock screen page; the window fills it in.
+    pub lock: crate::lock_screen::Form,
 }
 
 /// The user's words of output colours, as typed.
@@ -175,6 +177,7 @@ pub fn form(
         recording: None,
         taking: None,
         keys_note: None,
+        lock: Default::default(),
     }
 }
 
@@ -233,11 +236,19 @@ pub enum Tab {
     Mouse,
     Keys,
     Miftah,
+    Lock,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 6] =
-        [Tab::General, Tab::Appearance, Tab::OutputColors, Tab::Mouse, Tab::Keys, Tab::Miftah];
+    pub const ALL: [Tab; 7] = [
+        Tab::General,
+        Tab::Appearance,
+        Tab::OutputColors,
+        Tab::Mouse,
+        Tab::Keys,
+        Tab::Miftah,
+        Tab::Lock,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -247,6 +258,7 @@ impl Tab {
             Tab::Mouse => "Mouse",
             Tab::Keys => "Keyboard shortcuts",
             Tab::Miftah => "Miftah",
+            Tab::Lock => "Lock screen",
         }
     }
 
@@ -258,6 +270,7 @@ impl Tab {
             Tab::Mouse => style::icon::MOUSE,
             Tab::Keys => style::icon::KEYBOARD,
             Tab::Miftah => style::icon::KEYHOLE,
+            Tab::Lock => style::icon::LOCK_KEY,
         }
     }
 }
@@ -302,6 +315,7 @@ pub fn show(ui: &mut egui::Ui, form: &mut Form, theme: &Theme, height: f32) -> b
                     Tab::Mouse => mouse(ui, form),
                     Tab::Keys => shortcuts(ui, form),
                     Tab::Miftah => miftah(ui, form),
+                    Tab::Lock => form.lock.show(ui),
                 }
             });
         });

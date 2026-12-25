@@ -42,6 +42,7 @@ mod keygen_view;
 mod keymap;
 mod keys;
 mod link_open;
+mod lock_screen;
 mod marking;
 mod miftah_watch;
 mod mouse;

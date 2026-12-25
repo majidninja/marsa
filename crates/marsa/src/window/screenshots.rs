@@ -1651,3 +1651,87 @@ fn post_quantum() {
     settle(&mut harness);
     save(&mut harness, &dir, "38d-post-quantum-session");
 }
+
+/// The lock hides everything, lets nothing through to the shell, and goes
+/// away with the right password only.
+#[test]
+#[ignore = "draws the window on a GPU; run by scripts/screenshots.sh"]
+fn the_lock_screen() {
+    let Some(dir) = std::env::var_os("MARSA_SCREENSHOTS").map(PathBuf::from) else { return };
+    let runtime = tokio::runtime::Runtime::new().expect("start tokio");
+    let handle = runtime.handle().clone();
+    let mut harness = Harness::builder()
+        .with_size(SIZE)
+        .wgpu()
+        .build_eframe(|cc| App::create(cc, handle).expect("start the app"));
+    harness.state_mut().profiles_error = Some("not written by tests".into());
+    let ctx = harness.ctx.clone();
+    harness.state_mut().open(&ctx, Origin::LocalShell, Place::NewTab);
+    settle(&mut harness);
+
+    // Without a password the shortcut leads to the page that sets one.
+    let ctrl_shift = egui::Modifiers::CTRL | egui::Modifiers::SHIFT;
+    harness.key_press_modifiers(ctrl_shift, egui::Key::L);
+    settle(&mut harness);
+    assert!(!harness.state().guard.is_locked());
+    save(&mut harness, &dir, "39-lock-settings-off");
+    harness.get_by_label("Lock Marsa with a password").click();
+    settle(&mut harness);
+    save(&mut harness, &dir, "39b-lock-settings");
+    harness.get_by_label("Cancel").click();
+    settle(&mut harness);
+
+    harness.state_mut().guard.settings.set_password("harbor").unwrap();
+    harness.key_press_modifiers(ctrl_shift, egui::Key::L);
+    settle(&mut harness);
+    assert!(harness.state().guard.is_locked());
+    assert!(harness.query_by_label_contains("Sessions").is_none());
+    save(&mut harness, &dir, "39c-locked");
+
+    let attempt = |harness: &mut Harness<'_, App>, text: &str| {
+        harness.event(egui::Event::Text(text.into()));
+        harness.run_steps(2);
+        harness.key_press(egui::Key::Enter);
+        for _ in 0..100 {
+            harness.run_steps(2);
+            std::thread::sleep(Duration::from_millis(50));
+            if harness.query_by_label("Checking...").is_none() {
+                break;
+            }
+        }
+        harness.run_steps(3);
+    };
+    attempt(&mut harness, "echo intruder");
+    assert!(harness.state().guard.is_locked());
+    save(&mut harness, &dir, "39d-wrong-password");
+    attempt(&mut harness, "harbor");
+    assert!(!harness.state().guard.is_locked());
+    settle(&mut harness);
+    save(&mut harness, &dir, "39e-unlocked");
+    let text = term(&mut harness).pane.with_screen(|s| s.text());
+    assert!(!text.contains("intruder") && !text.contains("harbor"), "{text}");
+
+    // Locked again, undo does not bring the password back.
+    harness.key_press_modifiers(ctrl_shift, egui::Key::L);
+    settle(&mut harness);
+    assert!(harness.state().guard.is_locked());
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    attempt(&mut harness, "");
+    assert!(harness.state().guard.is_locked());
+    attempt(&mut harness, "harbor");
+    assert!(!harness.state().guard.is_locked());
+
+    // An hour away: what comes in first locks it, and goes nowhere.
+    let feed = |harness: &mut Harness<'_, App>, text: &str| {
+        let mut input = egui::RawInput { focused: true, ..Default::default() };
+        input.events.push(egui::Event::Text(text.into()));
+        eframe::App::raw_input_hook(harness.state_mut(), &ctx, &mut input);
+        input.events.len()
+    };
+    harness.state_mut().guard.away(Duration::from_secs(59 * 60));
+    assert_eq!(feed(&mut harness, "x"), 1);
+    harness.state_mut().guard.away(Duration::from_secs(60 * 60));
+    assert_eq!(feed(&mut harness, "x"), 0);
+    settle(&mut harness);
+    assert!(harness.query_by_label("Marsa is locked").is_some());
+}

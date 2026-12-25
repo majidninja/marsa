@@ -157,6 +157,8 @@ pub const MENUS: &[(&str, &[Item])] = &[
             c(Command::NewSshKey),
             c(Command::EditHighlights),
             SEP,
+            c(Command::Lock),
+            SEP,
             Item::Do(Action::Palette),
         ],
     ),

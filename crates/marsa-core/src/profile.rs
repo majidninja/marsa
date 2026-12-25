@@ -14,6 +14,7 @@ use crate::appearance::Appearance;
 use crate::expect::{Answer, Script, Step};
 use crate::highlight::Highlight;
 use crate::line_ending::LineEnding;
+use crate::lock::Lock;
 use crate::proxy::Proxy;
 use crate::session_log::LogFormat;
 use crate::tunnel::{SavedTunnel, Spec};
@@ -297,6 +298,9 @@ pub struct ProfileFile {
     /// The opt-in check for a newer release; not carried by `absorb`.
     #[serde(default, skip_serializing_if = "Updates::is_default")]
     pub updates: Updates,
+    /// The lock screen; not carried by `absorb`, and not exported.
+    #[serde(default, skip_serializing_if = "Lock::is_default")]
+    pub lock: Lock,
     /// The user's keyboard shortcuts, `[keys]`: a key chord to a command's
     /// id (`"Ctrl+Shift+T" = "new-tab"`), or to `"none"` to leave the key to
     /// the program in the pane. Read by the window's keymap.
@@ -311,6 +315,17 @@ pub struct ProfileFile {
     pub tunnels: Vec<SavedTunnel>,
     #[serde(default, rename = "profile")]
     pub profiles: Vec<Profile>,
+}
+
+/// Write a file only its owner can read (it holds server names, and the hash
+/// of the lock's password).
+fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)?.write_all(bytes)
 }
 
 impl ProfileFile {
@@ -352,7 +367,7 @@ impl ProfileFile {
             std::fs::create_dir_all(dir)?;
         }
         let temporary = path.with_extension("toml.tmp");
-        std::fs::write(&temporary, self.to_toml())?;
+        write_private(&temporary, self.to_toml().as_bytes())?;
         std::fs::rename(&temporary, path)?;
         Ok(())
     }

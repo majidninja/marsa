@@ -144,6 +144,11 @@ pub fn surfaces(dark: bool) -> Surfaces {
     }
 }
 
+/// The dark colours, whatever the theme (the lock screen).
+pub fn dark_visuals() -> egui::Visuals {
+    visuals(true)
+}
+
 fn visuals(dark: bool) -> egui::Visuals {
     let s = surfaces(dark);
     let mut v = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };

@@ -96,6 +96,7 @@ edit a remote file in your own editor.
 | **Connect** | SSH, serial, Telnet, raw TCP, local shells |
 | **SSH** | Passwords, keys and agent, `~/.ssh/config`, jump hosts, SOCKS5 and HTTP proxies, X11 forwarding |
 | **Post-quantum** | ML-KEM and sntrup761 key exchange whenever the server has it, ML-DSA login keys made in the app, and a badge that shows what protects each session |
+| **Lock screen** | A black window that asks for your password after a while away; sessions keep running behind it |
 | **Transfer files** | SFTP, SCP, XMODEM, YMODEM, ZMODEM |
 | **Organise** | Session folders, tabs, split panes, quick connect, command palette |
 | **Automate** | Type into many panes at once, snippets, macros, login steps, highlight and notify rules |

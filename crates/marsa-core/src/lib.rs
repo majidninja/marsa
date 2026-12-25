@@ -13,6 +13,7 @@ pub mod import;
 pub mod keygen;
 pub mod known_hosts;
 pub mod line_ending;
+pub mod lock;
 pub mod miftah;
 mod pattern;
 pub mod profile;
