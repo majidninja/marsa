@@ -13,7 +13,7 @@ Written in Rust, for Linux, Windows and macOS.
 [![License: GPL v3+](https://img.shields.io/badge/license-GPLv3%2B-138072)](LICENSE)
 ![Platforms](https://img.shields.io/badge/Linux%20%C2%B7%20Windows%20%C2%B7%20macOS-2b3a55)
 
-[**Download**](#download) · [**Features**](#features) · [**Manual**](docs/manual.md) · [**Changelog**](CHANGELOG.md)
+[**Download**](#download) · [**Post-quantum**](#post-quantum-ssh-ready-for-the-computers-of-tomorrow) · [**Features**](#features) · [**Manual**](docs/manual.md) · [**Changelog**](CHANGELOG.md)
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/images/home-light.png">
@@ -26,6 +26,33 @@ Marsa (مرسى, Arabic for "harbor") is a terminal and remote-access client for
 system administrators, developers and network engineers. Your servers, routers
 and console cables sit in one session tree, and tabs, splits, search and logging
 work the same way for all of them.
+
+## Post-quantum SSH: ready for the computers of tomorrow
+
+<img src="docs/images/post-quantum.svg" alt="Animation: someone records an SSH session today. Years later a quantum computer breaks the X25519 lock, but the ML-KEM lock holds and the recording stays unreadable" width="100%">
+
+Someone can record your encrypted traffic today and keep it until a quantum
+computer can open it. It is called *harvest now, decrypt later*, and passwords,
+keys and customer data are worth waiting for. Marsa closes that door now:
+
+- **Nothing to set up.** Every connection asks for a post-quantum key exchange
+  first: ML-KEM, or sntrup761 on servers back to OpenSSH 8.9.
+- **Post-quantum login keys.** Make an ML-DSA key in the app with a few clicks,
+  for servers with OpenSSH 10.6 or later.
+- **See it, don't guess.** A badge on every SSH session says whether it is
+  post-quantum, and with what.
+- **Be strict where it matters.** One tick makes a session refuse any server
+  without it, for its files and tunnels too.
+- **Two locks, not one.** Each new method works together with a proven classical
+  one. An attacker has to break both.
+
+<img src="docs/images/post-quantum-session.png" alt="A session in Marsa with the Post-quantum badge in the status bar, and the details: key exchange mlkem768x25519-sha256, server key and login key ssh-mldsa44-ed25519">
+
+> [!NOTE]
+> The full set arrives in **v0.3.0**, the next release, and is being tested on the
+> [`post-quantum`](https://github.com/majidninja/marsa/tree/post-quantum) branch.
+> Today's download already uses the ML-KEM key exchange with servers that have it
+> (OpenSSH 9.9 and later).
 
 ## Highlights
 
