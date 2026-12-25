@@ -842,6 +842,9 @@ struct Dropped {
     reconnecting: bool,
     /// Tries that failed so far.
     failed: u32,
+    /// When the connection was lost, or the user last asked for it back
+    /// (egui's input time): the tries by itself end some time after.
+    since: f64,
     /// When to try by itself (egui's input time, seconds), if the profile
     /// asks for that.
     retry_at: Option<f64>,
@@ -865,6 +868,9 @@ fn stop_forward(runtime: &Handle, term: &mut Term, at: usize) {
 pub(crate) fn reconnect_delay(failed: u32) -> f64 {
     2_f64.powi(failed.min(5) as i32).min(30.0)
 }
+
+/// How long a pane tries to reconnect by itself, in seconds.
+const RECONNECT_FOR: f64 = 10.0 * 60.0;
 
 /// What a log of a pane of this origin is named after.
 fn log_name(origin: &Origin) -> &str {
@@ -1036,17 +1042,22 @@ impl Term {
     }
 
     /// Wait to reconnect after `failed` failed tries, saying `what`
-    /// happened and what comes next. Without `may_retry` only Enter does.
-    fn wait(&mut self, what: &str, failed: u32, now: f64, may_retry: bool) {
+    /// happened and what comes next. Down since `since`, for too long or
+    /// without `may_retry`, only Enter reconnects.
+    fn wait(&mut self, what: &str, failed: u32, since: f64, now: f64, may_retry: bool) {
         // The connection is gone: free the listening ports for the next one.
         self.tunnels = ssh::Tunnels::default();
         let by_itself = may_retry && reconnects_by_itself(&self.origin);
         let delay = reconnect_delay(failed);
-        let retry_at = by_itself.then_some(now + delay);
-        self.dropped = Some(Dropped { reconnecting: false, failed, retry_at });
-        let next = match by_itself {
-            true => format!("Reconnecting in {delay} s; Enter reconnects now."),
-            false => RECONNECT_HINT.to_owned(),
+        let retry_at = Some(now + delay).filter(|at| by_itself && at - since <= RECONNECT_FOR);
+        self.dropped = Some(Dropped { reconnecting: false, failed, since, retry_at });
+        let next = match retry_at {
+            Some(_) => format!("Reconnecting in {delay} s; Enter reconnects now."),
+            None if by_itself => {
+                let minutes = RECONNECT_FOR / 60.0;
+                format!("Gave up after {minutes} minutes. {RECONNECT_HINT}")
+            }
+            None => RECONNECT_HINT.to_owned(),
         };
         self.pane.note(&format!("{what}. {next}"));
     }
@@ -2550,11 +2561,11 @@ impl App {
             }
             Err(_) if asked => {
                 let what = "Reconnecting needs a password or an answer from you";
-                term.wait(what, 0, now, false);
+                term.wait(what, 0, now, now, false);
             }
             Err(e) => {
-                let failed = term.dropped.map_or(0, |dropped| dropped.failed) + 1;
-                term.wait(&format!("Cannot reconnect: {e}"), failed, now, true);
+                let (failed, since) = term.dropped.map_or((0, now), |d| (d.failed, d.since));
+                term.wait(&format!("Cannot reconnect: {e}"), failed + 1, since, now, true);
             }
         }
     }
@@ -2576,7 +2587,7 @@ impl App {
                     CloseReason::Error(why) => why,
                     _ => String::new(),
                 };
-                term.wait(&format!("Connection lost: {why}"), 0, now, true);
+                term.wait(&format!("Connection lost: {why}"), 0, now, now, true);
             }
         }
     }
@@ -2798,6 +2809,10 @@ impl App {
                 let pressed = is_focused && enter;
                 if over || pressed {
                     dropped.reconnecting = true;
+                    if pressed {
+                        // The user is here and wants it: a fresh start.
+                        (dropped.failed, dropped.since) = (0, now);
+                    }
                     term.pane.note("Reconnecting...");
                     let place =
                         if pressed { Place::Restart(term.id) } else { Place::Retry(term.id) };
@@ -2821,6 +2836,7 @@ impl App {
     /// and be dead. The user asked, so the new connection may ask questions.
     fn reconnect_tab(&mut self, ctx: &egui::Context, index: usize) {
         let Some(tab) = self.tabs.iter_mut().nth(index) else { return };
+        let now = ctx.input(|i| i.time);
         let mut due = Vec::new();
         for term in tab.item.leaves_mut() {
             let busy = term.dropped.is_some_and(|dropped| dropped.reconnecting);
@@ -2830,7 +2846,8 @@ impl App {
             // The old session goes now: it takes no typing meanwhile.
             term.pane.close();
             term.tunnels = ssh::Tunnels::default();
-            term.dropped = Some(Dropped { reconnecting: true, failed: 0, retry_at: None });
+            term.dropped =
+                Some(Dropped { reconnecting: true, failed: 0, since: now, retry_at: None });
             term.pane.note("Reconnecting...");
             due.push((term.origin.clone(), Place::Restart(term.id)));
         }
@@ -5268,6 +5285,36 @@ mod tests {
         assert_eq!(grid_size(egui::vec2(3.0, 0.0), egui::vec2(10.0, 20.0)), (1, 1));
         assert_eq!(grid_size(egui::vec2(100.0, 100.0), egui::vec2(0.0, -1.0)), (1, 1));
         assert_eq!(grid_size(egui::vec2(1e9, 1e9), egui::vec2(1.0, 1.0)), (u16::MAX, u16::MAX));
+    }
+
+    /// A server that stays away: the tries by itself end after ten minutes,
+    /// and the pane stays, waiting for Enter.
+    #[test]
+    fn reconnecting_gives_up_after_ten_minutes() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let (ctx, shell) = (egui::Context::default(), Appearance::default().shell_options());
+        let mut term = Term::spawn(runtime.handle(), &ctx, shell, START_SIZE).unwrap();
+        let target = Target::Tcp { host: "192.0.2.1".into(), port: 7, proxy: None };
+        term.origin = Origin::Quick { text: "tcp 192.0.2.1:7".into(), target };
+
+        let lost = 5000.0;
+        term.wait("Connection lost", 0, lost, lost, true);
+        let mut tries = 0;
+        while let Some(at) = term.dropped.unwrap().retry_at {
+            assert!(at <= lost + 600.0, "a try {} s after the loss", at - lost);
+            tries += 1;
+            term.wait("Cannot reconnect", tries, lost, at, true);
+        }
+        assert!((20..=30).contains(&tries), "{tries}");
+        let text = term.pane.with_screen(|screen| screen.text()).replace('\n', "");
+        assert!(text.contains("Gave up after 10 minutes. Press Enter to reconnect"), "{text}");
+
+        // One try that hangs past the ten minutes is the last one as well.
+        term.wait("Cannot reconnect", 1, lost, lost + 700.0, true);
+        assert_eq!(term.dropped.unwrap().retry_at, None);
+        // Enter counts from there again.
+        term.wait("Cannot reconnect", 1, lost + 900.0, lost + 901.0, true);
+        assert_eq!(term.dropped.unwrap().retry_at, Some(lost + 903.0));
     }
 
     #[test]

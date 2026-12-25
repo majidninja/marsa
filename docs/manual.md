@@ -303,7 +303,8 @@ When an SSH server asks for a password, Marsa asks you and offers to save it
 in the operating system's keychain (never in `profiles.toml`). When a
 connection drops, the pane says so and reconnects in place by itself, waiting
 a little longer after each failed try (1, 2, 4 ... 30 s); Enter reconnects at
-once. A try that would need a password or an answer from you waits for Enter.
+once. After 10 minutes without success it stops trying: the pane stays open with
+its text, and Enter tries again, for another 10 minutes. A try that would need a password or an answer from you waits for Enter.
 A profile can turn this off (`reconnect = false`, or the checkbox in its form).
 
 ### The session form
@@ -348,7 +349,7 @@ unless "Other computers may connect" is ticked.
 
 Each tunnel shows whether it runs, for how long, its connections and its
 traffic. A lost connection is made again by itself, waiting longer after each
-try (untick "Reconnect by itself" to leave it down). Stop also ends the
+try, for as long as it takes (untick "Reconnect by itself" to leave it down). Stop also ends the
 connections the tunnel carries. Restart is for a tunnel that looks alive but
 is not, as after the computer slept. "Start when Marsa opens" starts it with
 the window. Double click edits a tunnel; the right click menu copies its
