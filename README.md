@@ -118,9 +118,21 @@ silently. The check for new versions is off until you turn it on.
 | **Other Linux** | [AppImage](https://github.com/majidninja/marsa/releases/latest/download/marsa-linux-x86_64.AppImage) · [.tar.gz](https://github.com/majidninja/marsa/releases/latest/download/marsa-linux-x86_64.tar.gz) |
 
 Linux and Windows builds are for x86_64. On Linux, Marsa needs glibc 2.35 or later
-(Ubuntu 22.04, Debian 12, RHEL 10 or newer). The packages are not signed yet: on
-macOS, open Marsa the first time with right-click > Open; on Windows, SmartScreen
-may ask for confirmation. More in the [manual](docs/manual.md#installing).
+(Ubuntu 22.04, Debian 12, RHEL 10 or newer). More in the
+[manual](docs/manual.md#installing).
+
+> [!IMPORTANT]
+> **The packages are not signed yet.**
+> - **Windows 11 with Smart App Control on** blocks Marsa ("we could not verify its
+>   publisher"), and has no way to allow a single app. We are working on signed
+>   releases.
+> - **Other Windows PCs** may ask first: choose *More info*, then *Run anyway*.
+> - **macOS**: open Marsa the first time with right-click > Open.
+
+### Code signing policy
+
+What will be signed, by whom, and what Marsa sends over the network:
+[Code signing policy](docs/code-signing.md).
 
 ## Moving from another client?
 
