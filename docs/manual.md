@@ -27,8 +27,16 @@ Each release on the project's GitHub page has these files:
 The Linux files need glibc 2.35 or later: Ubuntu 22.04, Debian 12, RHEL 10 or
 newer.
 
-The packages are not signed yet. On macOS, open Marsa the first time with
-right-click > Open; on Windows, SmartScreen may ask for confirmation.
+The packages are not signed yet (see the [code signing policy](code-signing.md)):
+
+- **macOS**: open Marsa the first time with right-click > Open.
+- **Windows, "Windows protected your PC"**: choose *More info*, then *Run anyway*.
+- **Windows 11, "Smart App Control blocked an app that may be unsafe"**: Windows has
+  no way to allow a single app here. Marsa runs only where Smart App Control is off
+  (Windows Security ▸ App & browser control ▸ Smart App Control). Turning it off
+  lowers the protection of the whole computer, and on some versions of Windows it
+  cannot be turned on again without resetting Windows. If in doubt, leave it on and
+  wait for a signed release.
 
 On Windows, `marsa.exe` opens the window and `marsa.com`, beside it, is the
 [command line](#the-command-line). In Marsa's folder, `.\marsa ssh admin@10.0.0.5`
