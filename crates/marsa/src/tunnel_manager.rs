@@ -134,11 +134,12 @@ async fn log_in(server: Server, asking: Asking, asker: Asker) -> Result<Connecti
 /// one.
 async fn reach<A: Ask + Sync + ?Sized>(server: Server, ask: &A) -> Result<Connection, String> {
     let keepalive = server.target.keepalive();
-    let Target::Ssh { host, port, user, jump, proxy, key, .. } = server.target else {
+    let Target::Ssh { host, port, user, jump, proxy, key, post_quantum_only, .. } = server.target
+    else {
         return Err("not an SSH server".into());
     };
     let target = ssh::profile_target(&host, port, user.as_deref());
-    let route = ssh::Route { jump, proxy, x11: false, key, default_keys: false };
+    let route = ssh::Route { jump, proxy, key, post_quantum_only, ..ssh::Route::default() };
     let profile = server.profile.as_deref();
     let Some((host, login)) = server.behind else {
         return ssh::connection(&target, &route, profile, keepalive, ask).await;
@@ -471,7 +472,9 @@ mod tests {
     async fn sshd() -> (u16, PublicKey, tokio::sync::broadcast::Sender<()>) {
         let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
         let public = key.public_key().clone();
-        let config = Arc::new(server::Config { keys: vec![key], ..Default::default() });
+        let mut config = server::Config::default();
+        config.keys = vec![key];
+        let config = Arc::new(config);
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let (kick, _) = tokio::sync::broadcast::channel(1);

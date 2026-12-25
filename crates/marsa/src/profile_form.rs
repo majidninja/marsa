@@ -124,6 +124,8 @@ pub struct Form {
     pub use_key: bool,
     /// SSH private key file, used only when `use_key` is ticked.
     pub key: String,
+    /// SSH: refuse a server without a post-quantum key exchange.
+    pub post_quantum_only: bool,
     pub device: String,
     pub baud: String,
     pub program: String,
@@ -156,6 +158,7 @@ impl Form {
             proxy: String::new(),
             use_key: false,
             key: String::new(),
+            post_quantum_only: false,
             device: String::new(),
             baud: String::new(),
             program: String::new(),
@@ -177,7 +180,18 @@ impl Form {
         form.snippets = snippet_edit::rows(&profile.snippets);
         form.expect = expect_edit::rows(&profile.expect);
         match &profile.target {
-            Target::Ssh { host, port, user, keepalive, tunnels, jump, proxy, key } => {
+            Target::Ssh {
+                host,
+                port,
+                user,
+                keepalive,
+                tunnels,
+                jump,
+                proxy,
+                key,
+                post_quantum_only,
+            } => {
+                form.post_quantum_only = *post_quantum_only;
                 form.kind = Kind::Ssh;
                 form.use_key = key.is_some();
                 form.key = key.clone().unwrap_or_default();
@@ -288,6 +302,7 @@ impl Form {
                     jump,
                     proxy,
                     key,
+                    post_quantum_only: self.post_quantum_only,
                 }
             }
             Kind::Telnet => Target::Telnet {
@@ -336,7 +351,8 @@ impl Form {
             Page::Connection => {
                 !self.reconnect
                     || self.kind.uses_host() && filled(&self.proxy)
-                    || ssh && (filled(&self.jump) || filled(&self.keepalive))
+                    || ssh
+                        && (self.post_quantum_only || filled(&self.jump) || filled(&self.keepalive))
             }
             Page::Forwarding => ssh && (self.x11 || filled(&self.tunnels)),
             Page::Terminal => self.log.is_some() || self.line_ending != LineEnding::Cr,
@@ -510,7 +526,17 @@ mod tests {
         let jump = (port != 22).then(|| "ops@bastion.test:2222,inner".to_owned());
         let proxy = (port != 22).then(|| "socks5://gw.test:1080".parse().unwrap());
         let key = (port != 22).then(|| "~/.ssh/work_ed25519".to_owned());
-        let target = Target::Ssh { host, port, user, keepalive, tunnels, jump, proxy, key };
+        let target = Target::Ssh {
+            host,
+            port,
+            user,
+            keepalive,
+            tunnels,
+            jump,
+            proxy,
+            key,
+            post_quantum_only: port != 22,
+        };
         let mut profile = Profile::new(name, "prod/web", target);
         profile.reconnect = port == 22;
         profile.log = (port != 22).then_some(LogFormat::Text);

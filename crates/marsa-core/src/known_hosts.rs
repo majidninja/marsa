@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use data_encoding::BASE64;
 use hmac::{Hmac, KeyInit, Mac};
-use russh::keys::PublicKey;
+use russh::keys::{Algorithm, PublicKey};
 use sha1::Sha1;
 
 use crate::{Error, Result, pattern};
@@ -86,6 +86,24 @@ pub fn check(text: &str, host: &str, port: u16, key: &PublicKey) -> HostKeyStatu
     }
 }
 
+/// The types of the keys `text` lists for the host, to ask the server for one
+/// of those: a server that also has a newer type would otherwise look like
+/// one never seen before.
+pub fn known_types(text: &str, host: &str, port: u16) -> Vec<Algorithm> {
+    let name = host_name(host, port);
+    let listed = text.lines().filter_map(|line| {
+        let mut fields = line.split_whitespace();
+        // Marked lines (`@revoked`, `@cert-authority`) trust no key.
+        let hosts = fields.next().filter(|hosts| !hosts.starts_with(['@', '#']))?;
+        let (kind, data) = (fields.next()?, fields.next()?);
+        if !hosts_match(hosts, &name) {
+            return None;
+        }
+        Some(PublicKey::from_openssh(&format!("{kind} {data}")).ok()?.algorithm())
+    });
+    listed.collect()
+}
+
 /// Append `key` for the host to the file at `path`, creating the file and its
 /// directory if needed. Call this only after the user has accepted the key.
 pub fn add(path: &Path, host: &str, port: u16, key: &PublicKey) -> Result<()> {
@@ -132,7 +150,7 @@ fn hashed_match(hashed: &str, name: &str) -> bool {
 mod tests {
     use super::HostKeyStatus::Changed;
     use super::*;
-    use russh::keys::{Algorithm, EcdsaCurve, PrivateKey};
+    use russh::keys::{EcdsaCurve, PrivateKey};
 
     fn new_key(algorithm: Algorithm) -> PublicKey {
         PrivateKey::random(&mut rand::rng(), algorithm).unwrap().public_key().clone()
@@ -168,6 +186,18 @@ mod tests {
         let text = text + &line("alpha.test", &ecdsa);
         assert_eq!(check(&text, "alpha.test", 22, &ecdsa), HostKeyStatus::Trusted);
         assert_eq!(check(&text, "alpha.test", 22, &ed25519()), Changed { line: 1 });
+    }
+
+    #[test]
+    fn the_types_listed_for_a_host() {
+        let ecdsa = Algorithm::Ecdsa { curve: EcdsaCurve::NistP256 };
+        let text = line("alpha.test", &new_key(ecdsa.clone()))
+            + &line("beta.test", &ed25519())
+            + &line("@revoked alpha.test", &ed25519())
+            + &line("alpha.test", &new_key(Algorithm::MlDsa44Ed25519));
+        assert_eq!(known_types(&text, "alpha.test", 22), [ecdsa, Algorithm::MlDsa44Ed25519]);
+        assert_eq!(known_types(&text, "beta.test", 22), [Algorithm::Ed25519]);
+        assert!(known_types(&text, "alpha.test", 2222).is_empty());
     }
 
     #[test]

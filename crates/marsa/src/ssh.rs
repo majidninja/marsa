@@ -22,7 +22,7 @@ use crate::miftah_watch::Hop;
 use crate::saved::{self, Ask, Question, Saved};
 
 /// Key files tried when the configuration names none, inside `~/.ssh`.
-const DEFAULT_KEYS: [&str; 3] = ["id_ed25519", "id_ecdsa", "id_rsa"];
+const DEFAULT_KEYS: [&str; 4] = ["id_ed25519", "id_mldsa44_ed25519", "id_ecdsa", "id_rsa"];
 
 /// How many times a wrong password may be typed again.
 const PASSWORD_TRIES: usize = 3;
@@ -182,10 +182,13 @@ pub struct Route {
     pub x11: bool,
     /// A private key file to try first (`~/` is the home directory).
     pub key: Option<String>,
-    /// Also try `~/.ssh/id_ed25519`, `id_ecdsa` and `id_rsa` when
+    /// Also try `~/.ssh/id_ed25519` and the other [`DEFAULT_KEYS`] when
     /// `~/.ssh/config` names no key, like OpenSSH (`marsa ssh`). Off for
     /// profiles and the window: only the key ticked in the profile is used.
     pub default_keys: bool,
+    /// Refuse the server unless the key exchange is post-quantum. Jump hosts
+    /// only pass on what is encrypted already, so they are not held to it.
+    pub post_quantum_only: bool,
 }
 
 /// Like [`connect`], then start the forwards `specs` ask for on the same
@@ -485,7 +488,7 @@ async fn login<T: Opened, A: Ask + Sync + ?Sized>(
             for hop in &plan.jumps {
                 let proxy = if previous.is_none() { route.proxy.clone() } else { None };
                 let default_keys = route.default_keys;
-                let route = &Route { jump: None, proxy, x11: false, key: None, default_keys };
+                let route = &Route { proxy, default_keys, ..Route::default() };
                 let checking =
                     login::<Checked, A>(hop, route, None, None, size, ask, Some(previous));
                 let Checked(options) =
@@ -504,6 +507,7 @@ async fn login<T: Opened, A: Ask + Sync + ?Sized>(
     options.port = plan.port;
     (options.cols, options.rows) = size;
     options.keepalive = keepalive;
+    options.post_quantum_only = route.post_quantum_only;
     if route.x11 {
         options.x11 = Some(marsa_core::x11::Forwarding::from_env()?);
     }
@@ -731,6 +735,7 @@ mod tests {
             user: "me".into(),
             methods: vec![
                 Method::Key(ssh_dir.join("id_ed25519")),
+                Method::Key(ssh_dir.join("id_mldsa44_ed25519")),
                 Method::Key(ssh_dir.join("id_rsa")),
                 Method::Password,
             ],

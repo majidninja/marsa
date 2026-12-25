@@ -43,7 +43,7 @@ winresource = { version = "0.1", default-features = false }
 marsa-core = { workspace = true, features = ["test-server"] }
 egui_kittest = { version = "0.33.3", features = ["eframe", "wgpu", "snapshot"] }
 rand = "0.10"
-russh = "0.63.1"
+russh = "0.67.1"
 
 [lints]
 workspace = true

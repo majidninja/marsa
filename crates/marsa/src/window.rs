@@ -40,6 +40,7 @@ use crate::file_transfer::{self, Job};
 use crate::fonts;
 use crate::highlight_edit;
 use crate::home::{self, Home, Pick};
+use crate::keygen_view;
 use crate::keymap::{self, Keymap};
 use crate::keys;
 use crate::link_open;
@@ -198,6 +199,7 @@ impl App {
             highlight_window: None,
             appearance_window: None,
             bundle_window: None,
+            keygen_window: None,
             clipboard_ask: None,
             paste_ask: None,
             snippet_window: None,
@@ -428,6 +430,7 @@ struct App {
     appearance_window: Option<(appearance_edit::Form, Option<String>)>,
     /// The encrypted export/import window, while open (palette).
     bundle_window: Option<bundle_view::Form>,
+    keygen_window: Option<keygen_view::Form>,
     /// A program's request to read the clipboard, waiting for the user's
     /// answer (only with `osc52_read` on).
     clipboard_ask: Option<ClipboardAsk>,
@@ -930,10 +933,16 @@ fn sftp_source(origin: &Origin) -> Option<SftpSource> {
         Origin::LocalShell => return None,
     };
     match target {
-        Target::Ssh { host, port, user, jump, proxy, key, .. } => {
+        Target::Ssh { host, port, user, jump, proxy, key, post_quantum_only, .. } => {
             let target = ssh::profile_target(host, *port, user.as_deref());
             let (jump, proxy, key) = (jump.clone(), proxy.clone(), key.clone());
-            let route = ssh::Route { jump, proxy, x11: false, key, default_keys: false };
+            let route = ssh::Route {
+                jump,
+                proxy,
+                key,
+                post_quantum_only: *post_quantum_only,
+                ..ssh::Route::default()
+            };
             Some(SftpSource { target, route, profile })
         }
         _ => None,
@@ -1506,6 +1515,11 @@ impl eframe::App for App {
         self.clipboard_window(ctx);
         self.paste_window(ctx);
         self.bundle_window(ctx);
+        if let Some(form) = &mut self.keygen_window
+            && form.show(ctx, &self.runtime)
+        {
+            self.keygen_window = None;
+        }
         self.import_window(ctx);
         match self.palette_window(ctx) {
             Some(Choice::Command(command)) => self.run_command(ctx, command),
@@ -1640,6 +1654,7 @@ impl eframe::App for App {
             || self.highlight_window.is_some()
             || self.appearance_window.is_some()
             || self.bundle_window.is_some()
+            || self.keygen_window.is_some()
             || self.about;
 
         let frame = egui::Frame::NONE
@@ -3111,6 +3126,10 @@ impl App {
                 self.bundle_window = Some(bundle_view::Form::new(mode));
                 return;
             }
+            Command::NewSshKey => {
+                self.keygen_window = Some(keygen_view::Form::new());
+                return;
+            }
             Command::EditSnippets => {
                 self.snippet_window = Some((snippet_edit::rows(&self.snippets), None));
                 return;
@@ -4021,6 +4040,11 @@ impl App {
                         }
                         ui.label(egui::RichText::new(kind.icon()).color(kind.color(dark)));
                         ui.label(chrome::describe(target));
+                        let connection = term.tunnels.connection.as_ref();
+                        if let Some(connection) = connection.filter(|_| term.dropped.is_none()) {
+                            ui.separator();
+                            chrome::security_label(ui, &connection.security());
+                        }
                         // Miftah's trail: who the user became in this pane.
                         if let Some(trail) = term.miftah.trail().text() {
                             ui.separator();
@@ -5284,8 +5308,8 @@ mod tests {
     fn only_ssh_tabs_browse_files() {
         let mut ssh = Target::ssh("h", 22, Some("me".into()));
         let proxy: Option<marsa_core::proxy::Proxy> = Some("http://gw:3128".parse().unwrap());
-        if let Target::Ssh { jump: j, proxy: p, .. } = &mut ssh {
-            (*j, *p) = (Some("b".to_owned()), proxy.clone());
+        if let Target::Ssh { jump: j, proxy: p, post_quantum_only: only, .. } = &mut ssh {
+            (*j, *p, *only) = (Some("b".to_owned()), proxy.clone(), true);
         }
         let profile =
             Origin::Profile { name: "db".into(), target: ssh.clone(), reconnect: false, log: None };
@@ -5296,6 +5320,7 @@ mod tests {
             x11: false,
             key: None,
             default_keys: false,
+            post_quantum_only: true,
         };
         let expected = SftpSource { target, route, profile: Some("db".into()) };
         let quick = Origin::Quick { text: "ssh me@h".into(), target: ssh };

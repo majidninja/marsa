@@ -11,6 +11,7 @@ use std::time::Duration;
 use eframe::egui::{self, Key};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
+use marsa_core::Target;
 use marsa_core::appearance::{Colors, CursorShape, ThemeChoice};
 use marsa_core::colorize::Kind;
 
@@ -18,7 +19,7 @@ use crate::palette::{Command, Palette};
 use crate::sftp_hosts::Hosts;
 use crate::sftp_view::SftpView;
 use crate::style::icon;
-use crate::window::App;
+use crate::window::{App, Origin, Place};
 
 /// Window size of the pictures, in points.
 const SIZE: [f32; 2] = [1280.0, 800.0];
@@ -1592,4 +1593,61 @@ fn tunnels_are_made_and_listed() {
     harness.key_press(Key::Escape);
     settle(&mut harness);
     assert!(!harness.state().tunnel_window.open);
+}
+
+/// Making a key, the setting, and what the status bar says. The last needs a
+/// server: `MARSA_SSHD` and `MARSA_SSHD_KEY` as for `real_openssh`, with the
+/// server in `~/.ssh/known_hosts` of `HOME`.
+#[test]
+#[ignore = "draws the window on a GPU; run by scripts/screenshots.sh"]
+fn post_quantum() {
+    let Some(dir) = std::env::var_os("MARSA_SCREENSHOTS").map(PathBuf::from) else { return };
+    let runtime = tokio::runtime::Runtime::new().expect("start tokio");
+    let handle = runtime.handle().clone();
+    let mut harness = Harness::builder()
+        .with_size(SIZE)
+        .wgpu()
+        .build_eframe(|cc| App::create(cc, handle).expect("start the app"));
+    harness.state_mut().profiles_error = Some("not written by tests".into());
+
+    let mut form = crate::keygen_view::Form::new();
+    let key = std::env::temp_dir().join(format!("marsa-shot-key-{}", std::process::id()));
+    form.set_file(&key);
+    harness.state_mut().keygen_window = Some(form);
+    settle(&mut harness);
+    save(&mut harness, &dir, "38-new-ssh-key");
+    harness.get_by_label(&format!("{}  Create key", icon::KEY)).click();
+    settle(&mut harness);
+    save(&mut harness, &dir, "38b-ssh-key-made");
+    assert!(key.exists());
+    let _ = std::fs::remove_file(key.with_extension("pub"));
+    std::fs::remove_file(&key).unwrap();
+    harness.get_by_label("Close").click();
+    settle(&mut harness);
+    assert!(harness.state().keygen_window.is_none());
+
+    let mut form = crate::profile_form::Form::new("");
+    form.page = crate::profile_form::Page::Connection;
+    form.post_quantum_only = true;
+    harness.state_mut().form = Some((form, None));
+    settle(&mut harness);
+    save(&mut harness, &dir, "38c-post-quantum-only");
+    harness.state_mut().form = None;
+
+    let Ok(place) = std::env::var("MARSA_SSHD") else { return };
+    let (user, port) = place.split_once('@').unwrap();
+    let mut target = Target::ssh("127.0.0.1", port.parse().unwrap(), Some(user.into()));
+    if let Target::Ssh { key, post_quantum_only, .. } = &mut target {
+        *key = Some(std::env::var("MARSA_SSHD_KEY").unwrap());
+        *post_quantum_only = std::env::var_os("MARSA_SSHD_STRICT").is_some();
+    }
+    let ctx = harness.ctx.clone();
+    let origin = Origin::Quick { text: "ssh".into(), target };
+    harness.state_mut().open(&ctx, origin, Place::NewTab);
+    settle(&mut harness);
+    settle(&mut harness);
+    let label = format!("{}  Post-quantum", icon::SHIELD_CHECK);
+    harness.get_by_label(&label).hover();
+    settle(&mut harness);
+    save(&mut harness, &dir, "38d-post-quantum-session");
 }

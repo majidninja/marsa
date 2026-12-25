@@ -4,6 +4,7 @@
 
 use eframe::egui::{self, Color32, CornerRadius, FontId, Sense, Stroke};
 use marsa_core::Target;
+use marsa_core::transport::ssh::Security;
 
 use crate::keymap::Keymap;
 use crate::palette::Command;
@@ -149,7 +150,16 @@ pub const MENUS: &[(&str, &[Item])] = &[
             c(Command::SendBreak),
         ],
     ),
-    ("Tools", &[c(Command::Tunnels), c(Command::EditHighlights), SEP, Item::Do(Action::Palette)]),
+    (
+        "Tools",
+        &[
+            c(Command::Tunnels),
+            c(Command::NewSshKey),
+            c(Command::EditHighlights),
+            SEP,
+            Item::Do(Action::Palette),
+        ],
+    ),
     ("Help", &[c(Command::UpdateCheck), SEP, Item::Do(Action::About)]),
 ];
 
@@ -353,6 +363,42 @@ pub fn terminal_menu(
     chosen
 }
 
+/// In the status bar: whether the SSH connection is safe from a quantum
+/// computer, and on hovering all it is protected with.
+pub fn security_label(ui: &mut egui::Ui, security: &Security) {
+    let weak = style::surfaces(ui.visuals().dark_mode).weak;
+    let label = match security.post_quantum {
+        true => {
+            let text = format!("{}  Post-quantum", icon::SHIELD_CHECK);
+            egui::RichText::new(text).color(style::accent(ui.visuals()))
+        }
+        false => egui::RichText::new(format!("{}  Classical", icon::SHIELD)).color(weak),
+    };
+    ui.label(label).on_hover_text(security_text(security));
+}
+
+fn security_text(security: &Security) -> String {
+    let what = match security.post_quantum {
+        true => "A recording of this session stays unreadable, even for a quantum computer.",
+        false => {
+            "This server has no post-quantum key exchange. A recording of this session \
+                  could be read by a quantum computer one day."
+        }
+    };
+    let kind = |post_quantum| if post_quantum { " (post-quantum)" } else { "" };
+    let login = match &security.login_key {
+        Some(key) => format!("{key}{}", kind(security.login_key_post_quantum)),
+        None => "no key".to_owned(),
+    };
+    format!(
+        "{what}\n\nKey exchange: {}\nCipher: {}\nServer key: {}{}\nLogin key: {login}",
+        security.key_exchange,
+        security.cipher,
+        security.host_key,
+        kind(security.host_key_post_quantum),
+    )
+}
+
 /// Where a connection goes, in a few words: "SSH deploy@web1:22".
 /// `None` is the local shell.
 pub fn describe(target: Option<&Target>) -> String {
@@ -551,6 +597,25 @@ mod tests {
                 _ => {}
             }
         }
+    }
+
+    #[test]
+    fn what_a_connection_is_protected_with() {
+        let mut security = Security {
+            key_exchange: "mlkem768x25519-sha256".into(),
+            post_quantum: true,
+            cipher: "aes256-gcm@openssh.com".into(),
+            host_key: "ssh-ed25519".into(),
+            login_key: Some("ssh-mldsa44-ed25519".into()),
+            login_key_post_quantum: true,
+            ..Security::default()
+        };
+        let text = security_text(&security);
+        assert!(text.contains("stays unreadable") && text.contains("Server key: ssh-ed25519\n"));
+        assert!(text.ends_with("Login key: ssh-mldsa44-ed25519 (post-quantum)"));
+        (security.post_quantum, security.login_key) = (false, None);
+        let text = security_text(&security);
+        assert!(text.contains("no post-quantum key exchange") && text.ends_with("no key"));
     }
 
     #[test]

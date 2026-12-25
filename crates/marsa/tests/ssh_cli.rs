@@ -28,8 +28,12 @@ struct TestServer {
 impl server::Handler for TestServer {
     type Error = russh::Error;
 
-    async fn auth_publickey(&mut self, user: &str, key: &PublicKey) -> Result<Auth, Self::Error> {
-        if user == USER && key.key_data() == self.authorized.key_data() {
+    async fn auth_publickey(
+        &mut self,
+        user: &str,
+        key: server::VerifiedPublicKey<'_>,
+    ) -> Result<Auth, Self::Error> {
+        if user == USER && key.public_key.key_data() == self.authorized.key_data() {
             Ok(Auth::Accept)
         } else {
             Ok(Auth::Reject { proceed_with_methods: None, partial_success: false })
@@ -93,11 +97,10 @@ impl server::Handler for TestServer {
 async fn start_server(authorized: PublicKey) -> (u16, PublicKey) {
     let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
     let public = key.public_key().clone();
-    let config = Arc::new(server::Config {
-        keys: vec![key],
-        auth_rejection_time: Duration::from_millis(10),
-        ..Default::default()
-    });
+    let mut config = server::Config::default();
+    config.keys = vec![key];
+    config.auth_rejection_time = Duration::from_millis(10);
+    let config = Arc::new(config);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {

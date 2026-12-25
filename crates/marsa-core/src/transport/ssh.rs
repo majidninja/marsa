@@ -1,6 +1,9 @@
 //! SSH: an interactive shell on a remote host, over `russh`.
 
 pub mod hop;
+mod security;
+
+pub use security::Security;
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -88,6 +91,10 @@ pub struct SshOptions {
     /// `ServerAliveCountMax`): a network that stalls for a while and comes
     /// back keeps it. `None`: never ask.
     pub keepalive: Option<Duration>,
+    /// Connect only with a post-quantum key exchange: a server without one is
+    /// refused with `Error::NotPostQuantum` before anything is sent to it.
+    /// It covers this connection, not those of its `jump`s.
+    pub post_quantum_only: bool,
     /// Reach the server through this one (OpenSSH's `ProxyJump`): log in
     /// there first, then run this connection over a `direct-tcpip` channel.
     /// A chain is a jump with a jump of its own (the first hop deepest).
@@ -117,6 +124,7 @@ impl SshOptions {
             rows: 24,
             connect_timeout: Duration::from_secs(15),
             keepalive: None,
+            post_quantum_only: false,
             jump: None,
             via: None,
             proxy: None,
@@ -168,6 +176,8 @@ struct Client {
     /// Why the connection ended, once it has: told to the person in place
     /// of a bare "the connection was lost".
     ended: Ended,
+    /// What the connection is protected with, once agreed on.
+    security: security::Shared,
 }
 
 /// Why a connection ended, filled in by [`Client`] when it does.
@@ -223,6 +233,17 @@ impl client::Handler for Client {
         };
         *self.ended.lock().unwrap_or_else(|e| e.into_inner()) = Some(text);
         result
+    }
+
+    /// After the first key exchange and each later one.
+    async fn kex_done(
+        &mut self,
+        _shared_secret: Option<&[u8]>,
+        names: &russh::Names,
+        _session: &mut client::Session,
+    ) -> std::result::Result<(), Self::Error> {
+        self.security.agreed(names);
+        Ok(())
     }
 
     async fn check_server_key(
@@ -319,6 +340,7 @@ async fn offer_agent_keys<S>(
     handle: &mut Handle<Client>,
     user: &str,
     mut agent: AgentClient<S>,
+    security: &security::Shared,
 ) -> Result<bool>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send,
@@ -330,9 +352,11 @@ where
             AgentIdentity::PublicKey { key, .. } => key,
             _ => continue,
         };
-        let hash = rsa_hash(handle, key.algorithm()).await?;
+        let algorithm = key.algorithm();
+        let hash = rsa_hash(handle, algorithm.clone()).await?;
         let offer = handle.authenticate_publickey_with(user, key, hash, &mut agent).await;
         if offer.map_err(agent_error)?.success() {
+            security.login_key(&algorithm);
             return Ok(true);
         }
     }
@@ -344,11 +368,12 @@ async fn agent_auth(
     handle: &mut Handle<Client>,
     user: &str,
     socket: Option<PathBuf>,
+    security: &security::Shared,
 ) -> Result<bool> {
     let socket = socket.or_else(|| std::env::var_os("SSH_AUTH_SOCK").map(PathBuf::from));
     let socket = socket.ok_or_else(|| agent_error("SSH_AUTH_SOCK is not set"))?;
     let agent = AgentClient::connect_uds(&socket).await.map_err(agent_error)?;
-    offer_agent_keys(handle, user, agent).await
+    offer_agent_keys(handle, user, agent, security).await
 }
 
 #[cfg(windows)]
@@ -356,11 +381,12 @@ async fn agent_auth(
     handle: &mut Handle<Client>,
     user: &str,
     socket: Option<PathBuf>,
+    security: &security::Shared,
 ) -> Result<bool> {
     // The agent service that ships with Windows. Pageant is not tried yet.
     let pipe = socket.unwrap_or_else(|| PathBuf::from(r"\\.\pipe\openssh-ssh-agent"));
     let agent = AgentClient::connect_named_pipe(&pipe).await.map_err(agent_error)?;
-    offer_agent_keys(handle, user, agent).await
+    offer_agent_keys(handle, user, agent, security).await
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -368,6 +394,7 @@ async fn agent_auth(
     _handle: &mut Handle<Client>,
     _user: &str,
     _socket: Option<PathBuf>,
+    _security: &security::Shared,
 ) -> Result<bool> {
     Err(agent_error("SSH agents are not supported on this platform"))
 }
@@ -387,7 +414,8 @@ pub fn load_key(path: &std::path::Path, passphrase: Option<&str>) -> Result<Priv
 /// when the remote shell reports one.
 pub async fn connect(options: SshOptions) -> Result<Session> {
     let ended = Ended::default();
-    let handle = login(&options, &RemoteForwards::default(), &ended).await?;
+    let security = security::Shared::default();
+    let handle = login(&options, &RemoteForwards::default(), &ended, &security).await?;
     let channel = handle.channel_open_session().await.map_err(ssh_error)?;
     channel
         .request_pty(false, &options.term, options.cols.into(), options.rows.into(), 0, 0, &[])
@@ -440,7 +468,8 @@ impl Running {
 /// subsystem instead of a shell. The connection lives as long as the
 /// returned [`Sftp`].
 pub async fn sftp(options: SshOptions) -> Result<Sftp> {
-    let handle = login(&options, &RemoteForwards::default(), &Ended::default()).await?;
+    let (ended, security) = (Ended::default(), security::Shared::default());
+    let handle = login(&options, &RemoteForwards::default(), &ended, &security).await?;
     let channel = handle.channel_open_session().await.map_err(ssh_error)?;
     channel.request_subsystem(true, "sftp").await.map_err(ssh_error)?;
     Sftp::over(channel.into_stream()).await.map(|sftp| sftp.keeping(Box::new(handle)))
@@ -452,17 +481,23 @@ pub struct Connection {
     remote_forwards: RemoteForwards,
     x11: Option<x11::Forwarding>,
     ended: Ended,
+    security: security::Shared,
 }
 
 /// Connect and authenticate like [`connect`], without opening a channel yet.
 pub async fn open(options: SshOptions) -> Result<Connection> {
     let remote_forwards = RemoteForwards::default();
-    let ended = Ended::default();
-    let handle = Arc::new(login(&options, &remote_forwards, &ended).await?);
-    Ok(Connection { handle, remote_forwards, x11: options.x11, ended })
+    let (ended, security) = (Ended::default(), security::Shared::default());
+    let handle = Arc::new(login(&options, &remote_forwards, &ended, &security).await?);
+    Ok(Connection { handle, remote_forwards, x11: options.x11, ended, security })
 }
 
 impl Connection {
+    /// What the connection is protected with.
+    pub fn security(&self) -> Security {
+        self.security.get()
+    }
+
     /// Whether the connection has ended, from either side.
     pub fn is_closed(&self) -> bool {
         self.handle.is_closed()
@@ -704,7 +739,8 @@ fn file_mode(meta: &std::fs::Metadata) -> u32 {
 fn through_jump(options: &SshOptions) -> Boxed<'_, Result<Option<Hop>>> {
     Box::pin(async move {
         let Some(jump) = options.jump.as_deref() else { return Ok(None) };
-        let handle = login(jump, &RemoteForwards::default(), &Ended::default()).await?;
+        let (ended, security) = (Ended::default(), security::Shared::default());
+        let handle = login(jump, &RemoteForwards::default(), &ended, &security).await?;
         let to = options.host.as_str();
         let opening = handle.channel_open_direct_tcpip(to, options.port.into(), "127.0.0.1", 0);
         let channel = opening.await.map_err(|e| {
@@ -724,6 +760,7 @@ async fn login(
     options: &SshOptions,
     remote_forwards: &RemoteForwards,
     ended: &Ended,
+    security: &security::Shared,
 ) -> Result<Handle<Client>> {
     // The key is read before any network traffic, so a bad file or passphrase
     // fails fast. Off the async threads: file I/O and a deliberately slow KDF.
@@ -754,6 +791,8 @@ async fn login(
         None => through_jump(options).await?.unzip(),
     };
     let refused = Arc::new(std::sync::Mutex::new(None));
+    let mut known_types = known_hosts::known_types(&known_hosts, &options.host, options.port);
+    known_types.extend(options.trusted_host_keys.iter().map(PublicKey::algorithm));
     let handler = Client {
         host: options.host.clone(),
         port: options.port,
@@ -765,14 +804,15 @@ async fn login(
         _jump: jump,
         _via: options.via.clone(),
         ended: ended.clone(),
+        security: security.clone(),
     };
-    let config = Arc::new(client::Config {
-        keepalive_interval: options.keepalive,
-        // Never give up on unanswered keep-alives: the owner wants sessions
-        // that do not drop (2026-12-15).
-        keepalive_max: 0,
-        ..client::Config::default()
-    });
+    let mut config = client::Config::default();
+    config.keepalive_interval = options.keepalive;
+    // Never give up on unanswered keep-alives: the owner wants sessions
+    // that do not drop (2026-12-15).
+    config.keepalive_max = 0;
+    config.preferred = security::preferred(&known_types, options.post_quantum_only);
+    let config = Arc::new(config);
     let address = (options.host.as_str(), options.port);
 
     let connecting: Pin<Box<dyn Future<Output = _> + Send>> = match (stream, &options.proxy) {
@@ -788,7 +828,14 @@ async fn login(
         Err(_) => return Err(Error::Timeout(format!("{}:{}", options.host, options.port))),
         Ok(Err(e)) => {
             let refused = refused.lock().unwrap_or_else(|e| e.into_inner()).take();
-            return Err(refused.unwrap_or_else(|| ssh_error(e)));
+            return Err(refused.unwrap_or_else(|| match e {
+                russh::Error::NoCommonAlgo { kind: russh::AlgorithmKind::Kex, .. }
+                    if options.post_quantum_only =>
+                {
+                    Error::NotPostQuantum
+                }
+                e => ssh_error(e),
+            }));
         }
         Ok(Ok(handle)) => handle,
     };
@@ -799,11 +846,13 @@ async fn login(
             handle.authenticate_password(user, password).await.map_err(ssh_error)?.success()
         }
         Credential::Key(key) => {
-            let hash = rsa_hash(&handle, key.algorithm()).await?;
+            let algorithm = key.algorithm();
+            let hash = rsa_hash(&handle, algorithm.clone()).await?;
+            security.login_key(&algorithm);
             let key = PrivateKeyWithHashAlg::new(key, hash);
             handle.authenticate_publickey(user, key).await.map_err(ssh_error)?.success()
         }
-        Credential::Agent(socket) => agent_auth(&mut handle, user, socket).await?,
+        Credential::Agent(socket) => agent_auth(&mut handle, user, socket, security).await?,
         Credential::None => handle.authenticate_none(user).await.map_err(ssh_error)?.success(),
     };
     if !authenticated {
@@ -913,10 +962,10 @@ mod tests {
         async fn auth_publickey(
             &mut self,
             user: &str,
-            public_key: &PublicKey,
+            key: server::VerifiedPublicKey<'_>,
         ) -> std::result::Result<Auth, Self::Error> {
             let authorized = self.authorized.as_ref().map(|key| key.key_data());
-            if user == USER && authorized == Some(public_key.key_data()) {
+            if user == USER && authorized == Some(key.public_key.key_data()) {
                 Ok(Auth::Accept)
             } else {
                 Ok(REJECT)
@@ -1166,11 +1215,19 @@ mod tests {
     ) -> (u16, PublicKey) {
         let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
         let public = key.public_key().clone();
-        let config = Arc::new(server::Config {
-            keys: vec![key],
-            auth_rejection_time: Duration::from_millis(10),
-            ..Default::default()
-        });
+        let mut config = server::Config::default();
+        config.keys = vec![key];
+        (start_server_as(config, authorized, scp_files).await, public)
+    }
+
+    /// The same, with a configuration of its own. Returns its port.
+    async fn start_server_as(
+        mut config: server::Config,
+        authorized: Option<PublicKey>,
+        scp_files: crate::scp::test_remote::Files,
+    ) -> u16 {
+        config.auth_rejection_time = Duration::from_millis(10);
+        let config = Arc::new(config);
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         tokio::spawn(async move {
@@ -1188,7 +1245,7 @@ mod tests {
                 });
             }
         });
-        (port, public)
+        port
     }
 
     /// A fresh client key in a temporary file, removed again on drop.
@@ -1199,8 +1256,12 @@ mod tests {
 
     impl KeyFile {
         fn new(passphrase: Option<&str>) -> Self {
+            Self::of(Algorithm::Ed25519, passphrase)
+        }
+
+        fn of(kind: Algorithm, passphrase: Option<&str>) -> Self {
             static NEXT: AtomicU32 = AtomicU32::new(0);
-            let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
+            let key = PrivateKey::random(&mut rand::rng(), kind).unwrap();
             let public = key.public_key().clone();
             let key = match passphrase {
                 Some(passphrase) => key.encrypt(&mut rand::rng(), passphrase).unwrap(),
@@ -1586,6 +1647,82 @@ mod tests {
         let mut rest = Vec::new();
         let read = tokio::time::timeout(TIMEOUT, tcp.read_to_end(&mut rest)).await.unwrap();
         assert_eq!(read.unwrap(), 0);
+    }
+
+    #[tokio::test]
+    async fn post_quantum_from_end_to_end() {
+        // The server has an old and a new key; the login key is a new one.
+        let new_key = |kind| PrivateKey::random(&mut rand::rng(), kind).unwrap();
+        let old = new_key(Algorithm::Ed25519);
+        let new = new_key(Algorithm::MlDsa44Ed25519);
+        let (old_public, new_public) = (old.public_key().clone(), new.public_key().clone());
+        let mut config = server::Config::default();
+        config.keys = vec![old, new];
+        let login = KeyFile::of(Algorithm::MlDsa44Ed25519, None);
+        let port = start_server_as(config, Some(login.public.clone()), Default::default()).await;
+        let auth = SshAuth::KeyFile { path: login.path.clone(), passphrase: None };
+
+        let asked = SshOptions { auth, post_quantum_only: true, ..options(port, new_public) };
+        let security = open(asked.clone()).await.unwrap().security();
+        assert_eq!(security.key_exchange, "mlkem768x25519-sha256");
+        assert_eq!(security.host_key, "ssh-mldsa44-ed25519");
+        assert_eq!(security.login_key.as_deref(), Some("ssh-mldsa44-ed25519"));
+        assert!(security.post_quantum && security.host_key_post_quantum);
+        assert!(security.login_key_post_quantum);
+
+        // Known by its old key, it is asked for that one: no new question.
+        let known = SshOptions { trusted_host_keys: vec![old_public], ..asked };
+        let security = open(known).await.unwrap().security();
+        assert_eq!(security.host_key, "ssh-ed25519");
+        assert!(security.post_quantum && !security.host_key_post_quantum);
+    }
+
+    /// Against a real OpenSSH server (10.6 or later for the whole of it):
+    /// `MARSA_SSHD=user@port MARSA_SSHD_KEY=keyfile MARSA_SSHD_HOSTS=known_hosts
+    /// cargo test -p marsa-core real_openssh -- --ignored --nocapture`.
+    #[tokio::test]
+    #[ignore = "needs a running sshd"]
+    async fn real_openssh() {
+        let set = |name| std::env::var(name).unwrap();
+        let place = set("MARSA_SSHD");
+        let (user, port) = place.split_once('@').unwrap();
+        let mut options = SshOptions::new("127.0.0.1", user);
+        options.port = port.parse().unwrap();
+        options.auth = SshAuth::KeyFile { path: set("MARSA_SSHD_KEY").into(), passphrase: None };
+        options.known_hosts = Some(set("MARSA_SSHD_HOSTS").into());
+        options.post_quantum_only = std::env::var_os("MARSA_SSHD_STRICT").is_some();
+        let connection = open(options).await.unwrap();
+        println!("{:#?}", connection.security());
+        let mut shell = connection.shell("xterm", (80, 24)).await.unwrap();
+        assert!(shell.send("echo it-$((40 + 2))\r").await);
+        wait_for(&mut shell, "it-42").await;
+    }
+
+    #[tokio::test]
+    async fn servers_without_post_quantum() {
+        let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
+        let public = key.public_key().clone();
+        for (kex, post_quantum) in [
+            (russh::kex::SNTRUP761X25519_SHA512_OPENSSH, true),
+            (russh::kex::CURVE25519, false),
+            (russh::kex::DH_G16_SHA512, false),
+        ] {
+            let mut config = server::Config::default();
+            config.keys = vec![key.clone()];
+            config.preferred.kex = vec![kex].into();
+            let port = start_server_as(config, None, Default::default()).await;
+            let security = open(options(port, public.clone())).await.unwrap().security();
+            assert_eq!(
+                (security.key_exchange.as_str(), security.post_quantum),
+                (kex.as_ref(), post_quantum)
+            );
+            assert_eq!(security.login_key, None);
+            let strict = SshOptions { post_quantum_only: true, ..options(port, public.clone()) };
+            match open(strict).await {
+                Ok(_) => assert!(post_quantum, "{kex:?}"),
+                Err(e) => assert!(!post_quantum && matches!(e, Error::NotPostQuantum), "{e}"),
+            }
+        }
     }
 
     #[tokio::test]

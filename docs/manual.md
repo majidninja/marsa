@@ -48,6 +48,7 @@ session in the terminal you started it from:
 |---------|--------------|
 | `marsa shell [program [args...]]` | The local shell (or a program) in a pseudo-terminal |
 | `marsa ssh [user@]host[:port]` | An SSH session; reads `~/.ssh/config` |
+| `marsa keygen` | Makes an SSH key, post-quantum unless told otherwise (see [Post-quantum SSH](#post-quantum-ssh)) |
 | `marsa scp <from> <to>` | Copies one file; the remote side is `[user@]host[:port]:path` |
 | `marsa serial <device> [baud]` | A serial port, 8N1, 9600 baud unless given |
 | `marsa serial --list` | Lists this machine's serial ports |
@@ -251,6 +252,7 @@ filter, Up/Down to choose, Enter to run, Esc to close. The commands:
 | Stop recording and save the snippet | Opens the snippet window with the recording |
 | Edit highlight and notify rules | Words to colour in the output, or to be told about |
 | SSH tunnels | The Tunnels window: saved tunnels that run without a tab, see "Tunnels" |
+| New SSH key (post-quantum) | Makes a key pair to log in with and shows the line for the server (see [Post-quantum SSH](#post-quantum-ssh)) |
 | Marsa settings | The settings window (Edit menu, or the gear at the right of the toolbar), in pages: General (start page or local shell, the local shell, SFTP, the update check), Appearance (theme, terminal colours, font size and file), Output colours, Mouse, Miftah (its switches and saved users) |
 | Miftah: saved passwords and their settings | The settings window, where Miftah's label and save offer are switched and saved passwords are listed and deleted (see "Miftah: passwords inside a session") |
 | Line timestamps on/off | Starts each output line with its time |
@@ -344,6 +346,45 @@ address, opens it in the browser, duplicates or deletes it. The status bar
 counts the running tunnels. Tunnels stop when Marsa closes.
 
 The forwards of open SSH tabs are listed below, and can be stopped there.
+
+### Post-quantum SSH
+
+A large quantum computer could one day break the encryption SSH has used until
+now, also for traffic recorded today. Marsa protects against that in two parts:
+
+- **What is sent.** Marsa asks every server for a post-quantum key exchange
+  first: `mlkem768x25519-sha256` (OpenSSH 9.9 and later) or
+  `sntrup761x25519-sha512` (OpenSSH 8.9 and later). There is nothing to set up.
+  Older servers still work, with the classical methods.
+- **Who logs in.** Keys of the type `ssh-mldsa44-ed25519` cannot be forged with
+  a quantum computer. The server needs OpenSSH 10.6 or later for them.
+
+Both are hybrids: a post-quantum and a classical method together, and an
+attacker has to break both.
+
+The status bar says "Post-quantum" or "Classical" for the SSH session in the
+focused pane; point at it for the key exchange, the cipher and the types of the
+server's key and yours. With jump hosts it is about the server at the end.
+
+To make a key, choose Tools ▸ New SSH key, or run `marsa keygen`:
+
+| Option | Meaning |
+|--------|---------|
+| `-t mldsa44-ed25519` or `-t ed25519` | The type; post-quantum (the first) unless given |
+| `-f file` | Where the private key goes (`~/.ssh/id_mldsa44_ed25519` or `~/.ssh/id_ed25519`); the public one goes beside it, with `.pub` |
+| `-C comment` | A word to tell your keys apart |
+| `--no-passphrase` | Do not ask for a passphrase: whoever has the file can use the key |
+
+Files that exist are never overwritten. Add the line it shows to
+`~/.ssh/authorized_keys` on the server, and choose the key file in the session's
+settings.
+
+"Refuse a server without it", on the Connection page of a session, connects only
+with a post-quantum key exchange. It holds for the session's files and tunnels
+too, but not for its jump hosts, which only pass on what is encrypted already.
+
+A server you know is still asked for the type of key you know it by, so a
+post-quantum key added to it raises no question.
 
 ### Miftah: passwords inside a session
 
@@ -750,7 +791,7 @@ Fields per protocol:
 
 | Protocol | Fields |
 |----------|--------|
-| `ssh` | `host`; `port` (22); `user`; `key` (private key file tried first, `~/` for the home directory); `keepalive` (seconds, 30; 0 = off); `tunnels` (OpenSSH-style `-L`, `-R`, `-D` strings); `jump` (jump hosts `user@host:port,host2`, or `none` to ignore `ProxyJump` in `~/.ssh/config`); `proxy` |
+| `ssh` | `host`; `port` (22); `user`; `key` (private key file tried first, `~/` for the home directory); `keepalive` (seconds, 30; 0 = off); `tunnels` (OpenSSH-style `-L`, `-R`, `-D` strings); `jump` (jump hosts `user@host:port,host2`, or `none` to ignore `ProxyJump` in `~/.ssh/config`); `proxy`; `post_quantum_only` (`true`: refuse a server without a post-quantum key exchange) |
 | `telnet` | `host`; `port` (23); `proxy` |
 | `tcp` | `host`; `port`; `proxy` |
 | `serial` | `device`; `baud` (115200) |

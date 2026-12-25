@@ -3,6 +3,17 @@
 All notable changes to Marsa are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- Post-quantum SSH: `sntrup761x25519-sha512` beside `mlkem768x25519-sha256`, so
+  servers from OpenSSH 8.9 on are covered; login and server keys of the type
+  `ssh-mldsa44-ed25519` (OpenSSH 10.6).
+- "New SSH key" in Tools, and `marsa keygen`, make post-quantum and Ed25519 keys.
+- The status bar says whether an SSH session is post-quantum, and with what it is
+  protected.
+- "Refuse a server without it" (`post_quantum_only`) in a session's settings.
+- A known server is asked for the type of key it is known by.
+
 ## v0.2.1 (2026-12-25)
 
 - Windows: Marsa opens without a terminal window behind it. The command line is

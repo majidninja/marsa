@@ -24,6 +24,7 @@ mod broadcast;
 mod bundle_view;
 mod chrome;
 mod cli_bundle;
+mod cli_keygen;
 mod cli_log;
 mod cli_scp;
 mod clipboard;
@@ -37,6 +38,7 @@ mod file_transfer;
 mod fonts;
 mod highlight_edit;
 mod home;
+mod keygen_view;
 mod keymap;
 mod keys;
 mod link_open;
@@ -87,6 +89,8 @@ Usage:
             [-D [bind:]port]        with local, remote, SOCKS5 forwards
             [-J host1,host2|none]   through jump hosts (instead of ProxyJump)
             [-X]                    forwarding X11 to this machine's DISPLAY
+  marsa keygen [-f file]            make an SSH key, post-quantum unless -t says
+            [-t mldsa44-ed25519|ed25519] [-C comment] [--no-passphrase]
   marsa scp <from> <to>             copy one file to or from a server; the remote
                                     side is [user@]host[:port]:path
   marsa serial <device> [baud]      open a serial port (8N1, default 9600 baud)
@@ -181,9 +185,11 @@ async fn run_command(args: &[String]) -> ExitCode {
                 x11: args.x11,
                 key: args.key,
                 default_keys: true,
+                post_quantum_only: false,
             };
             run_ssh(&args.target, &route, None, keepalive, &args.specs).await
         }
+        ["keygen", rest @ ..] => cli_keygen::run(rest),
         ["scp", from, to] => cli_scp::run(from, to).await,
         ["serial", "--list"] => list_serial_ports(),
         ["serial", device] => run_serial(device, DEFAULT_BAUD).await,
@@ -422,11 +428,18 @@ async fn run_profile(name: &str) -> ExitCode {
         }
     }
     match &profile.target {
-        Target::Ssh { host, port, user, tunnels, jump, proxy, key, .. } => {
+        Target::Ssh { host, port, user, tunnels, jump, proxy, key, post_quantum_only, .. } => {
             let target = ssh::profile_target(host, *port, user.as_deref());
             let keepalive = profile.target.keepalive();
             let (jump, proxy, key) = (jump.clone(), proxy.clone(), key.clone());
-            let route = ssh::Route { jump, proxy, x11: profile.x11, key, default_keys: false };
+            let route = ssh::Route {
+                jump,
+                proxy,
+                x11: profile.x11,
+                key,
+                default_keys: false,
+                post_quantum_only: *post_quantum_only,
+            };
             run_ssh(&target, &route, Some(name), keepalive, tunnels).await
         }
         Target::Tcp { host, port, proxy } => run_tcp(host, *port, proxy.as_ref()).await,

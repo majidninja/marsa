@@ -18,7 +18,10 @@ getrandom = "0.4"
 hmac = "0.13"
 keyring = "4.2"
 portable-pty = "0.9.0"
-russh = "0.63.1"
+# The random numbers of new SSH keys; already in the build through russh.
+rand = "0.10"
+# `kex-sntrup`: the post-quantum key exchange of OpenSSH 8.9 to 9.8, which have no ML-KEM.
+russh = { version = "0.67.1", features = ["kex-sntrup"] }
 russh-sftp = "4.0.0"
 serde.workspace = true
 # Windows Terminal colour schemes; already in the build through ureq.
@@ -46,4 +49,3 @@ test-server = []
 
 [dev-dependencies]
 futures = "0.3"
-rand = "0.10"

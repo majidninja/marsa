@@ -207,6 +207,10 @@ pub enum Target {
         /// `~/.ssh/config`'s keys (`~/` is the home directory).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         key: Option<String>,
+        /// Connect only with a post-quantum key exchange. In the target, so
+        /// that files and tunnels of the session keep to it as well.
+        #[serde(default, skip_serializing_if = "is_false")]
+        post_quantum_only: bool,
     },
     Tcp {
         host: String,
@@ -249,6 +253,7 @@ impl Target {
             jump: None,
             proxy: None,
             key: None,
+            post_quantum_only: false,
         }
     }
 
@@ -583,6 +588,7 @@ log = "text"
                 jump: None,
                 proxy: None,
                 key: None,
+                post_quantum_only: false,
             }
         );
         assert_eq!(file.profiles[0].target.keepalive(), Some(Duration::from_secs(30)));
@@ -800,6 +806,19 @@ password = true
         assert_eq!(plain.profiles[0].line_ending, LineEnding::Cr);
         assert!(!plain.to_toml().contains("line_ending"));
         assert!(ProfileFile::parse(&text.replace("crlf", "lfcr")).is_err());
+    }
+
+    #[test]
+    fn post_quantum_only_round_trips_and_defaults_to_off() {
+        let only = |text: &str| match &ProfileFile::parse(text).unwrap().profiles[0].target {
+            Target::Ssh { post_quantum_only, .. } => *post_quantum_only,
+            other => panic!("{other:?}"),
+        };
+        let plain = "[[profile]]\nname = \"a\"\nprotocol = \"ssh\"\nhost = \"h\"\n";
+        let text = format!("{plain}post_quantum_only = true\n");
+        assert!(only(&text) && only(&ProfileFile::parse(&text).unwrap().to_toml()));
+        assert!(!only(plain));
+        assert!(!ProfileFile::parse(plain).unwrap().to_toml().contains("post_quantum"));
     }
 
     #[test]

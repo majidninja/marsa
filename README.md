@@ -68,6 +68,7 @@ edit a remote file in your own editor.
 |---|---|
 | **Connect** | SSH, serial, Telnet, raw TCP, local shells |
 | **SSH** | Passwords, keys and agent, `~/.ssh/config`, jump hosts, SOCKS5 and HTTP proxies, X11 forwarding |
+| **Post-quantum** | ML-KEM and sntrup761 key exchange whenever the server has it, ML-DSA login keys made in the app, and a badge that shows what protects each session |
 | **Transfer files** | SFTP, SCP, XMODEM, YMODEM, ZMODEM |
 | **Organise** | Session folders, tabs, split panes, quick connect, command palette |
 | **Automate** | Type into many panes at once, snippets, macros, login steps, highlight and notify rules |
@@ -113,7 +114,7 @@ marsa scp backup.tar.gz admin@10.0.0.5:/tmp/
 
 ## Build from source
 
-With Rust 1.88 or later:
+With Rust 1.89 or later:
 
 ```sh
 git clone https://github.com/majidninja/marsa.git
