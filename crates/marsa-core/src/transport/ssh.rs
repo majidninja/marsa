@@ -1578,7 +1578,8 @@ mod tests {
         let mut back = [0; 4];
         tokio::time::timeout(TIMEOUT, tcp.read_exact(&mut back)).await.unwrap().unwrap();
         assert_eq!(&back, b"home");
-        counted(|| (counts.opened(), counts.sent(), counts.received()) == (1, 0, 4)).await;
+        // The test server answers what it gets: "echo:home" goes to the service.
+        counted(|| (counts.opened(), counts.sent(), counts.received()) == (1, 9, 4)).await;
         // Once cancelled, its channels are refused by the client.
         let _ = ssh.cancel_remote("127.0.0.1", bound).await;
         let mut tcp = tokio::net::TcpStream::connect(("127.0.0.1", bound)).await.unwrap();
