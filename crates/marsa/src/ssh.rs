@@ -179,7 +179,7 @@ pub struct Route {
     pub jump: Option<String>,
     /// The proxy for the TCP connection (to the first jump host if any).
     pub proxy: Option<Proxy>,
-    /// Forward X11 from the shell to this machine's `DISPLAY` (`-X`).
+    /// Forward X11 from the shell to this machine's display (`-X`).
     pub x11: bool,
     /// A private key file to try first (`~/` is the home directory).
     pub key: Option<String>,
@@ -523,7 +523,7 @@ async fn login<T: Opened, A: Ask + Sync + ?Sized>(
     options.keepalive = keepalive;
     options.post_quantum_only = route.post_quantum_only;
     if route.x11 {
-        options.x11 = Some(marsa_core::x11::Forwarding::from_env()?);
+        options.x11 = Some(marsa_core::x_server::forwarding().await?);
     }
     options.known_hosts = known_hosts::default_path();
     if options.known_hosts.is_none() {

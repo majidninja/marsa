@@ -48,7 +48,8 @@ pub fn parse(display: &str) -> Option<Display> {
     let port = TCP_BASE.checked_add(number)?;
     let address = match host {
         "" | "unix" => local(number),
-        path if path.starts_with('/') => Address::Unix(PathBuf::from(path)),
+        // The file's name has the number in it.
+        path if path.starts_with('/') => Address::Unix(PathBuf::from(format!("{path}:{number}"))),
         host => {
             let host = host.trim_start_matches('[').trim_end_matches(']');
             Address::Tcp { host: host.to_owned(), port }
@@ -116,6 +117,25 @@ pub struct AuthEntry {
     /// The protocol, such as [`MIT_MAGIC_COOKIE`].
     pub name: String,
     pub data: Vec<u8>,
+}
+
+impl AuthEntry {
+    /// The MIT cookie `data` for display `number`, from any address.
+    pub fn for_any_host(number: u16, data: Vec<u8>) -> AuthEntry {
+        let (number, name) = (number.to_string(), MIT_MAGIC_COOKIE.to_owned());
+        AuthEntry { family: FAMILY_WILD, address: Vec::new(), number, name, data }
+    }
+
+    /// The entry as it stands in an `.Xauthority` file.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = self.family.to_be_bytes().to_vec();
+        for field in [&self.address[..], self.number.as_bytes(), self.name.as_bytes(), &self.data] {
+            // Names and cookies are short.
+            out.extend((field.len() as u16).to_be_bytes());
+            out.extend(field);
+        }
+        out
+    }
 }
 
 impl std::fmt::Debug for AuthEntry {
@@ -302,6 +322,22 @@ impl Forwarding {
         Forwarding::from_values(display.as_deref(), xauthority.as_deref())
     }
 
+    /// Does the display ask for a cookie that is known?
+    pub fn has_cookie(&self) -> bool {
+        self.real.is_some()
+    }
+
+    /// What a client sends first, with the real cookie or none.
+    #[cfg(test)]
+    pub(crate) fn setup_for_test(&self, with_cookie: bool) -> Vec<u8> {
+        let name = MIT_MAGIC_COOKIE.as_bytes();
+        let mut sent = [&[b'l', 0, 11, 0, 0, 0, name.len() as u8, 0, 16, 0, 0, 0], name].concat();
+        sent.resize(12 + padded(name.len()), 0);
+        sent.extend(self.fake);
+        let real = self.real.as_deref().filter(|_| with_cookie);
+        swap_cookie(&sent, &self.fake, real).unwrap()
+    }
+
     /// The fake cookie in hex, as the SSH `x11-req` carries it.
     pub fn fake_hex(&self) -> String {
         self.fake.iter().map(|byte| format!("{byte:02x}")).collect()
@@ -484,7 +520,7 @@ mod tests {
         assert_eq!(parse("localhost:10.0").unwrap().address, tcp("localhost", 6010));
         assert_eq!(parse("[::1]:2").unwrap().address, tcp("::1", 6002));
         let xquartz = "/private/tmp/com.apple.launchd.AbC/org.xquartz:0";
-        let path = PathBuf::from("/private/tmp/com.apple.launchd.AbC/org.xquartz");
+        let path = PathBuf::from("/private/tmp/com.apple.launchd.AbC/org.xquartz:0");
         assert_eq!(parse(xquartz).unwrap().address, Address::Unix(path));
         for bad in ["", "0", "host:", ":x", ":0.x", "decnet::0", ":60000"] {
             assert_eq!(parse(bad), None, "{bad}");

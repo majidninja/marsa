@@ -32,6 +32,7 @@ pub mod transport;
 pub mod tunnel;
 pub mod update;
 pub mod x11;
+pub mod x_server;
 pub mod xmodem;
 pub mod zmodem;
 

@@ -352,6 +352,13 @@ fn forwarding(ui: &mut egui::Ui, form: &mut Form) {
     line(ui, "X11", |ui| {
         ui.checkbox(&mut form.x11, "Forward X11 to this machine's display");
     });
+    if cfg!(any(windows, target_os = "macos")) {
+        let server = if cfg!(windows) { "VcXsrv" } else { "XQuartz" };
+        note(
+            ui,
+            &format!("Needs {server} on this computer; Marsa starts it when it is not running."),
+        );
+    }
 }
 
 fn terminal(ui: &mut egui::Ui, form: &mut Form) {
