@@ -3,7 +3,7 @@
 All notable changes to Marsa are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## v0.4.0 (2026-12-28)
 
 - Remote desktops in a tab: VNC and RDP (Windows, xrdp) are kinds in "New session",
   and `vnc host` and `rdp user@host` work in quick connect. The desktop takes the size

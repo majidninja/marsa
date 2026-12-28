@@ -90,13 +90,13 @@ edit a remote file in your own editor.
 Windows and Linux desktops open beside your shells, over RDP or VNC. A desktop can
 take the size of its tab, be scaled to it or fill the screen. Copy and paste text
 both ways, and reach desktops behind an SSH server without making a tunnel first.
-*In the next release.* [How it works](docs/manual.md#remote-desktops)
+[How it works](docs/manual.md#remote-desktops)
 
 ### Shells that survive the train
 
 With **Mosh**, a shell stays open through sleep, a new network and lost packets.
 With **tmux**, windows and panes on the server become tabs and panes here, and are
-still there tomorrow. *In the next release.*
+still there tomorrow.
 [Mosh](docs/manual.md#mosh) · [tmux](docs/manual.md#tmux-windows-as-tabs)
 
 ## What makes Marsa powerful
@@ -140,10 +140,10 @@ still there tomorrow. *In the next release.*
 | **Colours in plain output** | ✅ | ✅ | ✅ |
 | **Lock screen** | ✅ | Not listed | ✅ |
 | **X11 forwarding** | ✅ | ✅ | ✅ |
-| **X server** | Starts VcXsrv, XQuartz or Xwayland for you (next release) | ✅ Built in | Not listed |
-| **Remote desktop (RDP, VNC)** | ✅ in the next release | ✅ | Not listed |
-| **Mosh** | ✅ in the next release | ✅ | Planned |
-| **tmux integration** | ✅ in the next release | Not listed | ✅ |
+| **X server** | Starts VcXsrv, XQuartz or Xwayland for you | ✅ Built in | Not listed |
+| **Remote desktop (RDP, VNC)** | ✅ | ✅ | Not listed |
+| **Mosh** | ✅ | ✅ | Planned |
+| **tmux integration** | ✅ | Not listed | ✅ |
 
 <sub>Checked in December 2026 against MobaXterm 26.7
 ([features](https://mobaxterm.mobatek.net/features.html),
