@@ -371,6 +371,12 @@ impl View {
         self.keyboard.acts(events, mods).into_iter().for_each(|act| desktop.act(act));
     }
 
+    /// The text copied on the far side last.
+    #[cfg(test)]
+    pub fn copied_there(&self) -> Option<&str> {
+        self.keyboard.theirs.as_deref()
+    }
+
     /// The keyboard is not this pane's.
     pub fn release(&mut self, desktop: &Desktop) {
         self.keyboard.release().into_iter().for_each(|act| desktop.act(act));

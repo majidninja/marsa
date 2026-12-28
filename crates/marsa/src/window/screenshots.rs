@@ -2007,6 +2007,21 @@ fn remote_desktops() {
         type_line(harness, "\u{e9}t\u{e9} \u{416} \u{645}\u{631}\u{62d}\u{628}\u{627} \u{20ac}");
         settle(harness);
     };
+    // Both ways, where the far side has `xclip`: what is pasted there is in
+    // `/tmp/marsa-pasted-...` after the test.
+    let clipboard = |harness: &mut Harness<'_, App>, name: &str| {
+        harness.event(egui::Event::Paste(format!("to {name} \u{645}\u{631}\u{62d}\u{628}\u{627}")));
+        settle(harness);
+        harness.key_press(Key::Enter);
+        type_line(harness, &format!("clear; xclip -o -sel c > /tmp/marsa-pasted-{name}"));
+        settle(harness);
+        type_line(harness, &format!("printf 'from {name}' | xclip -sel c"));
+        let from = format!("from {name}");
+        until(harness, "what was copied there", &|app| {
+            let term = app.tabs.current().and_then(|tab| tab.item.focused());
+            term.is_some_and(|term| term.view.copied_there() == Some(from.as_str()))
+        });
+    };
     let click = |harness: &mut Harness<'_, App>, pos: egui::Pos2| {
         harness.event(egui::Event::PointerMoved(pos));
         harness.run_steps(2);
@@ -2029,6 +2044,7 @@ fn remote_desktops() {
         click(&mut harness, middle);
         type_line(&mut harness, "clear; echo Typed-$((40+2)) > /tmp/marsa-vnc");
         letters(&mut harness, "vnc");
+        clipboard(&mut harness, "vnc");
         harness.get_by_label("Actual size").click();
         settle(&mut harness);
         save(&mut harness, &dir, "43b-vnc-actual");
@@ -2088,8 +2104,7 @@ fn remote_desktops() {
     click(&mut harness, egui::pos2(pane.x + 250.0, pane.y + 200.0));
     type_line(&mut harness, "clear; echo Typed-$((40+2)) > /tmp/marsa-rdp");
     letters(&mut harness, "rdp");
-    harness.event(egui::Event::Paste("echo pasted > /tmp/marsa-pasted".into()));
-    settle(&mut harness);
+    clipboard(&mut harness, "rdp");
     save(&mut harness, &dir, "44c-rdp-typed");
     assert_eq!(harness.state().tabs.len(), tabs + 1);
 }

@@ -120,8 +120,8 @@ edit a remote file in your own editor.
 | **Colours in plain output** | ✅ | ✅ | ✅ |
 | **Lock screen** | ✅ | Not listed | ✅ |
 | **X11 forwarding** | ✅ | ✅ | ✅ |
-| **Built-in X server** | ❌ | ✅ | Not listed |
-| **Remote desktop (RDP, VNC)** | ❌ | ✅ | Not listed |
+| **X server** | Starts VcXsrv, XQuartz or Xwayland for you (next release) | ✅ Built in | Not listed |
+| **Remote desktop (RDP, VNC)** | ✅ in the next release | ✅ | Not listed |
 | **Mosh** | ✅ in the next release | ✅ | Planned |
 | **tmux integration** | ✅ in the next release | Not listed | ✅ |
 
@@ -139,8 +139,8 @@ WindTerm belong to their owners, who have no part in Marsa.</sub>
 
 | | |
 |---|---|
-| **Connect** | SSH, serial, Telnet, raw TCP, local shells |
-| **SSH** | Passwords, keys and agent, `~/.ssh/config`, jump hosts, SOCKS5 and HTTP proxies, X11 forwarding |
+| **Connect** | SSH, Mosh, serial, Telnet, raw TCP, local shells, RDP and VNC desktops |
+| **SSH** | Passwords, keys and agent, `~/.ssh/config`, jump hosts, SOCKS5 and HTTP proxies, X11 forwarding that starts your X server |
 | **Post-quantum** | ML-KEM and sntrup761 key exchange whenever the server has it, ML-DSA login keys made in the app, and a badge that shows what protects each session |
 | **Lock screen** | A black window that asks for your password after a while away; sessions keep running behind it |
 | **Transfer files** | SFTP, SCP, XMODEM, YMODEM, ZMODEM |

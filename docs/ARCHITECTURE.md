@@ -45,6 +45,10 @@ the commit message.
 | SFTP | `russh-sftp` | Runs over a `russh` channel. |
 | tmux | own code (`marsa_core::tmux`) | Control mode (`tmux -CC`) is lines of text over any session. A pane looks for its start in the output; from there the client answers for tmux and makes one `Session` per tmux pane. `window/tmux_tabs.rs` keeps the tabs in step with what tmux reports: tmux decides the windows and sizes, the window only tells it the room and the focus. |
 | Mosh | own code (`transport::mosh`) with `ocb3` + `aes` (AES-128-OCB) and `miniz_oxide` (zlib) | The protocol is small once SSH does the login. A server screen that does not start at the one shown is left unacknowledged instead of being kept beside it, so no second terminal grid is needed. Pure Rust on all three platforms. |
+| Remote desktops | `marsa_core::desktop` | A desktop is a `Session` (its end, and an empty `Event::Data` for "something new") with a `Desktop` beside it: the picture (`Frame`) and what is done in it (`Act`). `desktop_view.rs` draws both protocols the same way. |
+| VNC | own code (`transport::vnc`), `des` for its password | The protocol is small. No encryption of its own is offered: it goes through an SSH server where that matters. |
+| RDP | `ironrdp` (with `-tokio`, `-tls`), TLS by `rustls` + ring; `sha2` for fingerprints | Pure Rust with network level authentication; FreeRDP would be a C library to ship on every platform. Its futures cannot move between threads, so each session has its own. Accepted certificates are kept in `known_desktops`. Needs Rust 1.94. |
+| X server | the user's (`marsa_core::x_server`) | Found or started, not written: an X server of our own would be larger than Marsa. |
 | SCP | own code over an SSH exec channel | The protocol is small. |
 | Serial | `tokio-serial` (`serialport`) | Works on Linux, Windows, macOS. |
 | Local shell | `portable-pty` | ConPTY on Windows, openpty elsewhere. |
@@ -72,7 +76,7 @@ the commit message.
 - `unsafe` is forbidden workspace-wide. If a dependency boundary truly needs
   it, isolate it in its own crate and justify it in the commit message.
 - Passwords and passphrases are never written to profiles, logs or crash output.
-- Unknown SSH host keys are never accepted silently.
+- Unknown SSH host keys and RDP certificates are never accepted silently.
 - Network and disk work never runs on the UI thread.
 - Platform-specific code goes behind `cfg` in one module per concern, with the
   same public API on every platform.

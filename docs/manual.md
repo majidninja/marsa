@@ -63,7 +63,7 @@ session in the terminal you started it from:
 | `marsa serial --list` | Lists this machine's serial ports |
 | `marsa telnet <host> [port]` | A Telnet session (port 23 unless given) |
 | `marsa tcp <host> <port>` | A raw TCP session in line mode |
-| `marsa connect <profile-name>` | Opens a saved profile from `profiles.toml` |
+| `marsa connect <profile-name>` | Opens a saved profile from `profiles.toml` (not VNC and RDP, which need the window) |
 | `marsa import openssh [file]` | Adds the hosts of `~/.ssh/config` (or `file`) as profiles |
 | `marsa import putty [file.reg]` | Adds PuTTY sessions from a registry export (Windows: from the registry when no file is given) |
 | `marsa import mobaxterm <file>` | Adds the sessions of a MobaXterm `.mxtsessions` export |
@@ -80,7 +80,7 @@ Options for `ssh`:
 | `-D [bind:]port` | A SOCKS5 proxy here whose connections leave from the server |
 | `-i keyfile` | Logs in with this private key first (before the agent and the other keys) |
 | `-J host1,host2` | Connects through these jump hosts (`none` ignores `ProxyJump` from `~/.ssh/config`) |
-| `-X` | Forwards X11 programs on the server to this machine's `DISPLAY` |
+| `-X` | Shows X11 programs of the server on this machine ([X11](#x11-programs)) |
 
 Options for every session: `--log <file>` also writes the output to `file`;
 add `--log-text` to write it as text with a UTC time per line.
@@ -321,7 +321,8 @@ onto one of its sessions) to move it there, or below the last row for the
 top level. "New" opens the profile form and "Import..." reads the
 sessions of OpenSSH, PuTTY or MobaXterm. The toolbar's quick connect field
 takes one line such as `ssh me@web:2222`, `mosh me@web`, `telnet switch.lan`,
-`tcp 192.0.2.1:7`, `serial COM3 9600` or `shell`.
+`tcp 192.0.2.1:7`, `serial COM3 9600`, `vnc pi.lan:5901`, `rdp ada@pc-17`
+(`rdp CORP\ada@pc-17` for a Windows domain) or `shell`.
 
 When an SSH server asks for a password, Marsa asks you and offers to save it
 in the operating system's keychain (never in `profiles.toml`). When a
@@ -342,6 +343,8 @@ A profile can turn this off (`reconnect = false`, or the checkbox in its form).
 | Forwarding (SSH) | Tunnels of the session, X11 |
 | Terminal | What Enter sends, logging to a file |
 | Automation | Login steps, snippets |
+
+VNC and RDP sessions have only the first two pages.
 
 A dot marks a page where something is set. A mistake opens the page it is on.
 
@@ -423,6 +426,55 @@ pane a pane, with its own scrollback, search, selection and mouse.
 - The tab tmux was started in stays open and carries the connection. Press Esc in it to
   detach. When that tab closes or loses its connection, tmux keeps running on its side;
   open it again to get the tabs back.
+
+### Remote desktops
+
+A VNC or RDP session shows a desktop in its tab or pane. Make one with "New session"
+▸ RDP or VNC, or type `vnc host` or `rdp user@host` in quick connect. Above the desktop:
+
+| Button | What it does |
+|--------|--------------|
+| Match pane | The far side changes its size to the pane's, when it can (RDP starts with this) |
+| Fit | The picture is scaled to the pane (VNC starts with this) |
+| Actual size | Pixel for pixel, with scroll bars |
+| Send keys | Ctrl+Alt+Del, the Windows key, Alt+Tab and others that this computer keeps for itself |
+| Full screen | Only the desktop on the whole screen; the same button leads back |
+
+- **Keyboard**: what you type goes there, except Marsa's own shortcuts. To free one,
+  set it to `"none"` in `[keys]`.
+- **Clipboard**: text copied there can be pasted here at once. Text copied here goes
+  there when you press Ctrl+V in the desktop (Cmd+V on macOS), not before. Files and
+  pictures are not shared.
+- **Through SSH**: with servers in "Through SSH" (page Connection), the connection goes
+  through them, and the host is a name the last one knows. A VNC server that listens
+  only on its own machine is `localhost`.
+- **When it ends**: a lost connection is made again like any other. If somebody else
+  takes the desktop over, Marsa does not take it back until you press Enter.
+
+**RDP** is always encrypted. Windows makes its own certificate, which nobody vouches
+for, so Marsa shows the fingerprint and asks once per server; what you accept is kept in
+`known_desktops` beside `profiles.toml`. If it changes later, Marsa asks again and says
+so. The password goes with network level authentication (NTLM) where the server has it;
+Kerberos, sound, drives and printers are not supported. An xrdp server
+without its Unicode input method types only the letters of a US keyboard.
+
+**VNC** is not encrypted, and its password is weak. Across a network you do not trust,
+go through SSH. Logins other than the VNC password (macOS accounts, VeNCrypt) are not
+supported.
+
+### X11 programs
+
+With "Forward X11" (page Forwarding of an SSH session) or `marsa ssh -X`, windows of
+programs on the server open on this computer. That needs an X server here:
+
+- **Linux**: your desktop has one. Under a Wayland desktop without one, Marsa starts
+  Xwayland, which shows the programs in one window.
+- **Windows**: install [VcXsrv](https://github.com/marchaesen/vcxsrv) (or Xming).
+- **macOS**: install [XQuartz](https://www.xquartz.org).
+
+Marsa uses `DISPLAY` when it is set, else the X server that runs already, else it
+starts the one installed. It stays open when Marsa closes. A server that Marsa started
+lets in only programs that know its key, kept in `x-server-0.auth` beside `profiles.toml`.
 
 ### Post-quantum SSH
 

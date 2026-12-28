@@ -5,6 +5,15 @@ All notable changes to Marsa are listed here. Versions follow
 
 ## Unreleased
 
+- Remote desktops in a tab: VNC and RDP (Windows, xrdp) are kinds in "New session",
+  and `vnc host` and `rdp user@host` work in quick connect. The desktop takes the size
+  of its pane, is scaled to it or shown pixel for pixel; it has full screen, a menu for
+  keys such as Ctrl+Alt+Del, a clipboard shared as text, and can go through SSH
+  servers. Marsa asks before it trusts an RDP server's certificate.
+- X11 forwarding without setting anything up: when no `DISPLAY` is set, Marsa uses the
+  X server that runs, or starts the one installed (VcXsrv or Xming on Windows, XQuartz
+  on macOS, Xwayland under Wayland).
+- X11 forwarding finds XQuartz's socket on macOS.
 - tmux windows as tabs: "Open tmux windows as tabs" in the Terminal menu, or type
   `tmux -CC`, here or on a server. tmux's windows and panes become tabs and panes of
   Marsa with their scrollback, and follow changes made elsewhere.
@@ -12,6 +21,7 @@ All notable changes to Marsa are listed here. Versions follow
   quick connect and `marsa mosh` on the command line. The shell stays through sleep, a
   new network and lost packets; files and tunnels keep using SSH. The server needs the
   `mosh` package.
+- Building Marsa needs Rust 1.94 or later (it was 1.89).
 - "All commands" closes when you press its button again or click anywhere else, such
   as the terminal; before, only running a command or Esc closed it.
 - The SFTP panel no longer misses a server reached with `ssh` inside a session when
