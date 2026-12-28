@@ -105,7 +105,7 @@ impl Vitals {
         let spent = before.and_then(|before| {
             let busy = self.ticks.0.checked_sub(before.ticks.0)?;
             let all = self.ticks.1.checked_sub(before.ticks.1)?;
-            (all > 0).then(|| busy as f32 / all as f32)
+            (all > 0).then_some(busy as f32 / all as f32)
         });
         spent.unwrap_or(self.load / self.cores as f32).clamp(0.0, 1.0)
     }
@@ -137,7 +137,7 @@ fn memory_used(text: &str) -> Option<f32> {
 fn disk_used(text: &str) -> Option<f32> {
     let columns: Vec<&str> = text.lines().nth(1)?.split_whitespace().collect();
     let (used, free): (f32, f32) = (columns.get(2)?.parse().ok()?, columns.get(3)?.parse().ok()?);
-    (used + free > 0.0).then(|| used / (used + free))
+    (used + free > 0.0).then_some(used / (used + free))
 }
 
 #[cfg(test)]
