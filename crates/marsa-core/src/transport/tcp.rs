@@ -29,6 +29,16 @@ pub async fn connect_via(
     Ok(Session::from_stream(open_via(proxy, host, port, timeout).await?))
 }
 
+/// A connection to `host:port` for a desktop to run over.
+pub async fn wire(
+    proxy: Option<&Proxy>,
+    host: &str,
+    port: u16,
+    timeout: Duration,
+) -> Result<Box<dyn crate::desktop::Wire>> {
+    Ok(Box::new(open_via(proxy, host, port, timeout).await?))
+}
+
 /// [`open_stream`], or the same through `proxy` when there is one.
 pub(crate) async fn open_via(
     proxy: Option<&Proxy>,

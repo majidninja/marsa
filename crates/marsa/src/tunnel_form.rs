@@ -693,14 +693,26 @@ pub fn session_kinds(
     if tunnel {
         kinds.insert(1, None);
     }
-    ui.columns(kinds.len(), |columns| {
-        for (ui, kind) in columns.iter_mut().zip(kinds) {
-            let (glyph, name) = match kind {
-                Some(kind) => (style::form_kind(kind).icon(), kind.label()),
-                None => (icon::SUBWAY, "SSH tunnel"),
-            };
-            let pill = egui::Button::selectable(chosen == kind, format!("{glyph}  {name}"));
-            let pill = ui.add_sized(vec2(ui.available_width(), 32.0), pill);
+    let words = |kind: &Option<SessionKind>| match kind {
+        Some(kind) => format!("{}  {}", style::form_kind(*kind).icon(), kind.label()),
+        None => format!("{}  SSH tunnel", icon::SUBWAY),
+    };
+    // One line, as wide as the form: each its words and a part of the rest.
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let width = |text: String| {
+        ui.fonts_mut(|fonts| {
+            fonts.layout_no_wrap(text, font.clone(), egui::Color32::WHITE).size().x
+        })
+    };
+    let widths: Vec<f32> = kinds.iter().map(|kind| width(words(kind))).collect();
+    let gaps = ui.spacing().item_spacing.x * (kinds.len() - 1) as f32;
+    let rest = ui.available_width() - gaps - widths.iter().sum::<f32>();
+    let rest = (rest / kinds.len() as f32).max(0.0);
+    ui.horizontal(|ui| {
+        for (kind, width) in kinds.into_iter().zip(widths) {
+            let pill = egui::Button::selectable(chosen == kind, words(&kind));
+            let pill = pill.wrap_mode(egui::TextWrapMode::Extend);
+            let pill = ui.add_sized(vec2((width + rest).floor(), 32.0), pill);
             if pill.clicked() && chosen != kind {
                 clicked = Some(kind);
             }

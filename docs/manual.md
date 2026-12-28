@@ -870,6 +870,20 @@ port = 7
 name = "python"
 protocol = "shell"
 program = "python3"
+
+[[profile]]
+name = "lab screen"
+protocol = "vnc"
+host = "localhost"          # as the SSH server sees it
+port = 5901
+jump = "ops@lab.example.com"
+
+[[profile]]
+name = "office pc"
+protocol = "rdp"
+host = "pc-17.example.com"
+user = "ada"
+domain = "CORP"             # only for an account of a Windows domain
 ```
 
 Fields of every profile:
@@ -878,7 +892,7 @@ Fields of every profile:
 |-------|---------|
 | `name` | Shown in the session tree; used by `marsa connect` |
 | `group` | Folder path, `/` between folders (optional) |
-| `protocol` | `ssh`, `telnet`, `tcp`, `serial` or `shell` |
+| `protocol` | `ssh`, `telnet`, `tcp`, `serial`, `shell`, `vnc` or `rdp` |
 | `reconnect` | Reconnect by itself after a failure, waiting longer after each try (default `true`; `false` waits for Enter) |
 | `log` | Log every session of the profile: `raw` (every byte) or `text` (readable, a UTC time per line) |
 | `line_ending` | What Enter (and each pasted line) sends: `cr` (default), `lf` or `crlf` |
@@ -896,6 +910,8 @@ Fields per protocol:
 | `tcp` | `host`; `port`; `proxy` |
 | `serial` | `device`; `baud` (115200) |
 | `shell` | `program` (the default shell when left out) |
+| `vnc` | `host`; `port` (5900); `jump` (SSH servers to go through, `user@host:port,host2`; `host` is then a name the last one knows); `proxy` |
+| `rdp` | `host`; `port` (3389); `user`; `domain`; `jump` and `proxy` as for `vnc` |
 
 `proxy` is `socks5://host:port` or `http://host:port` (HTTP `CONNECT`).
 Proxies that ask for a login are not supported yet. With jump hosts, the

@@ -200,7 +200,7 @@ marsa scp backup.tar.gz admin@10.0.0.5:/tmp/
 
 ## Build from source
 
-With Rust 1.89 or later:
+With Rust 1.94 or later:
 
 ```sh
 git clone https://github.com/majidninja/marsa.git

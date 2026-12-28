@@ -119,7 +119,9 @@ fn address(target: &Target) -> Option<(&str, u16)> {
     match target {
         Target::Ssh { host, port, .. }
         | Target::Tcp { host, port, .. }
-        | Target::Telnet { host, port, .. } => Some((host, *port)),
+        | Target::Telnet { host, port, .. }
+        | Target::Vnc { host, port, .. }
+        | Target::Rdp { host, port, .. } => Some((host, *port)),
         Target::Serial { .. } | Target::Shell { .. } => None,
     }
 }
@@ -129,19 +131,22 @@ fn address(target: &Target) -> Option<(&str, u16)> {
 fn endpoint(target: &Target, config: &HostConfig) -> Result<(String, u16), &'static str> {
     let (host, port) = address(target).ok_or("not on the network")?;
     let (jump, proxy) = match target {
-        Target::Ssh { jump, proxy, .. } => (jump.as_deref(), proxy.is_some()),
+        Target::Ssh { jump, proxy, .. }
+        | Target::Vnc { jump, proxy, .. }
+        | Target::Rdp { jump, proxy, .. } => (jump.as_deref(), proxy.is_some()),
         Target::Tcp { proxy, .. } | Target::Telnet { proxy, .. } => (None, proxy.is_some()),
         _ => (None, false),
     };
     if proxy {
         return Err("through a proxy");
     }
-    if !matches!(target, Target::Ssh { .. }) {
-        return Ok((host.to_owned(), port));
-    }
-    let jump = jump.or(config.proxy_jump.as_deref());
+    let ssh = matches!(target, Target::Ssh { .. });
+    let jump = jump.or(config.proxy_jump.as_deref().filter(|_| ssh));
     if jump.is_some_and(|jump| !jump.trim().is_empty() && !jump.eq_ignore_ascii_case("none")) {
         return Err("through a jump host");
+    }
+    if !ssh {
+        return Ok((host.to_owned(), port));
     }
     let port = if port == 22 { config.port.unwrap_or(22) } else { port };
     Ok((config.host_name.clone().unwrap_or_else(|| host.to_owned()), port))

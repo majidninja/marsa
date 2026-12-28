@@ -10,6 +10,8 @@ use crate::{expect_edit, snippet_edit};
 /// Ports and speed used when the field is left empty.
 const SSH_PORT: u16 = 22;
 const TELNET_PORT: u16 = 23;
+const VNC_PORT: u16 = marsa_core::transport::vnc::PORT;
+const RDP_PORT: u16 = marsa_core::transport::rdp::PORT;
 const BAUD: u32 = 115_200;
 
 /// Tab colours the form offers, by name; any other `#rrggbb` in the file is
@@ -29,6 +31,8 @@ pub const COLOR_PRESETS: [(&str, &str); 8] = [
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Ssh,
+    Rdp,
+    Vnc,
     Telnet,
     Tcp,
     Serial,
@@ -36,7 +40,8 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 5] = [Kind::Ssh, Kind::Telnet, Kind::Tcp, Kind::Serial, Kind::Shell];
+    pub const ALL: [Kind; 7] =
+        [Kind::Ssh, Kind::Rdp, Kind::Vnc, Kind::Telnet, Kind::Tcp, Kind::Serial, Kind::Shell];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -44,13 +49,31 @@ impl Kind {
             Kind::Telnet => "Telnet",
             Kind::Tcp => "Raw TCP",
             Kind::Serial => "Serial",
+            Kind::Vnc => "VNC",
+            Kind::Rdp => "RDP",
             Kind::Shell => "Local program",
         }
     }
 
     /// Which text fields this kind uses.
     pub fn uses_host(self) -> bool {
-        matches!(self, Kind::Ssh | Kind::Telnet | Kind::Tcp)
+        !matches!(self, Kind::Serial | Kind::Shell)
+    }
+
+    /// Does it show a desktop, not a terminal?
+    pub fn is_desktop(self) -> bool {
+        matches!(self, Kind::Vnc | Kind::Rdp)
+    }
+
+    /// The port when the form names none.
+    pub fn port(self) -> Option<u16> {
+        match self {
+            Kind::Ssh => Some(SSH_PORT),
+            Kind::Telnet => Some(TELNET_PORT),
+            Kind::Vnc => Some(VNC_PORT),
+            Kind::Rdp => Some(RDP_PORT),
+            _ => None,
+        }
     }
 }
 
@@ -71,6 +94,7 @@ impl Page {
         use Page::*;
         match kind {
             Kind::Ssh => &[General, Connection, Forwarding, Terminal, Automation],
+            Kind::Vnc | Kind::Rdp => &[General, Connection],
             _ => &[General, Connection, Terminal, Automation],
         }
     }
@@ -110,14 +134,16 @@ pub struct Form {
     pub host: String,
     pub port: String,
     pub user: String,
+    /// RDP: the Windows domain of the user.
+    pub domain: String,
     /// SSH keep-alive interval in seconds; empty for the default.
     pub keepalive: String,
     /// SSH forwards, one OpenSSH-style option per line (`-L 8080:db:5432`).
     pub tunnels: String,
     /// SSH jump hosts (`ops@bastion:2222,inner` or `none`); empty to
-    /// follow `~/.ssh/config`.
+    /// follow `~/.ssh/config`. For a desktop, SSH servers to go through.
     pub jump: String,
-    /// SSH, Telnet and raw TCP proxy (`socks5://gw:1080`); empty for none.
+    /// Proxy of everything on the network (`socks5://gw:1080`); empty for none.
     pub proxy: String,
     /// Log in with the key file below ("Use a key file" ticked). Off: no
     /// key file is tried, so a password-only host asks no passphrase.
@@ -154,6 +180,7 @@ impl Form {
             host: String::new(),
             port: String::new(),
             user: String::new(),
+            domain: String::new(),
             keepalive: String::new(),
             tunnels: String::new(),
             jump: String::new(),
@@ -221,6 +248,22 @@ impl Form {
                 form.host = host.clone();
                 form.port = port.to_string();
             }
+            Target::Vnc { host, port, jump, proxy } => {
+                form.kind = Kind::Vnc;
+                form.proxy = proxy.as_ref().map(ToString::to_string).unwrap_or_default();
+                form.jump = jump.clone().unwrap_or_default();
+                form.host = host.clone();
+                form.port = if *port == VNC_PORT { String::new() } else { port.to_string() };
+            }
+            Target::Rdp { host, port, user, domain, jump, proxy } => {
+                form.kind = Kind::Rdp;
+                form.proxy = proxy.as_ref().map(ToString::to_string).unwrap_or_default();
+                form.jump = jump.clone().unwrap_or_default();
+                form.user = user.clone().unwrap_or_default();
+                form.domain = domain.clone().unwrap_or_default();
+                form.host = host.clone();
+                form.port = if *port == RDP_PORT { String::new() } else { port.to_string() };
+            }
             Target::Serial { device, baud } => {
                 form.kind = Kind::Serial;
                 form.device = device.clone();
@@ -255,8 +298,8 @@ impl Form {
         if self.kind.uses_host() && host.is_empty() {
             return Err(general("The host is empty".into()));
         }
-        let port = |default: Option<u16>| -> Result<u16, String> {
-            match (self.port.trim(), default) {
+        let port = || -> Result<u16, String> {
+            match (self.port.trim(), self.kind.port()) {
                 ("", Some(port)) => Ok(port),
                 ("", None) => Err("The port is empty".into()),
                 (text, _) => match text.parse() {
@@ -272,7 +315,32 @@ impl Form {
             }
             false => None,
         };
+        let jump = || -> Result<Option<String>, (Page, String)> {
+            let jump = optional(&self.jump);
+            let hops = jump.iter().filter(|jump| !jump.eq_ignore_ascii_case("none"));
+            for hop in hops.flat_map(|jump| jump.split(',')).map(str::trim) {
+                if hop.contains("://") || crate::ssh::parse_target(hop).is_err() {
+                    let why = format!("Invalid jump host: \"{hop}\" (use user@host:port)");
+                    return Err(connection(why));
+                }
+            }
+            Ok(jump)
+        };
         let target = match self.kind {
+            Kind::Vnc => Target::Vnc {
+                host: host.to_owned(),
+                port: port().map_err(general)?,
+                jump: jump()?,
+                proxy,
+            },
+            Kind::Rdp => Target::Rdp {
+                host: host.to_owned(),
+                port: port().map_err(general)?,
+                user: optional(&self.user),
+                domain: optional(&self.domain),
+                jump: jump()?,
+                proxy,
+            },
             Kind::Ssh => {
                 let keepalive = match self.keepalive.trim() {
                     "" => None,
@@ -281,14 +349,7 @@ impl Form {
                         _ => return Err(connection(format!("Invalid keep-alive seconds: {text}"))),
                     },
                 };
-                let jump = optional(&self.jump);
-                let hops = jump.iter().filter(|jump| !jump.eq_ignore_ascii_case("none"));
-                for hop in hops.flat_map(|jump| jump.split(',')).map(str::trim) {
-                    if hop.contains("://") || crate::ssh::parse_target(hop).is_err() {
-                        let why = format!("Invalid jump host: \"{hop}\" (use user@host:port)");
-                        return Err(connection(why));
-                    }
-                }
+                let jump = jump()?;
                 let lines = self.tunnels.lines().map(str::trim).filter(|line| !line.is_empty());
                 let tunnels = lines.map(str::parse).collect::<Result<_, String>>();
                 let tunnels = tunnels.map_err(|why| (Page::Forwarding, why))?;
@@ -300,7 +361,7 @@ impl Form {
                 }
                 Target::Ssh {
                     host: host.to_owned(),
-                    port: port(Some(SSH_PORT)).map_err(general)?,
+                    port: port().map_err(general)?,
                     user: optional(&self.user),
                     keepalive,
                     tunnels,
@@ -311,13 +372,11 @@ impl Form {
                     mosh: self.mosh,
                 }
             }
-            Kind::Telnet => Target::Telnet {
-                host: host.to_owned(),
-                port: port(Some(TELNET_PORT)).map_err(general)?,
-                proxy,
-            },
+            Kind::Telnet => {
+                Target::Telnet { host: host.to_owned(), port: port().map_err(general)?, proxy }
+            }
             Kind::Tcp => {
-                Target::Tcp { host: host.to_owned(), port: port(None).map_err(general)?, proxy }
+                Target::Tcp { host: host.to_owned(), port: port().map_err(general)?, proxy }
             }
             Kind::Serial => {
                 let device = self.device.trim();
@@ -338,10 +397,14 @@ impl Form {
         let automation = |why: String| (Page::Automation, why);
         let mut profile = Profile::new(name, group.join("/"), target);
         profile.reconnect = self.reconnect;
+        profile.color = self.color.clone();
+        if self.kind.is_desktop() {
+            // The rest is about a terminal.
+            return Ok(profile);
+        }
         profile.log = self.log;
         profile.line_ending = self.line_ending;
         profile.x11 = self.x11 && self.kind == Kind::Ssh;
-        profile.color = self.color.clone();
         profile.snippets = snippet_edit::snippets(&self.snippets).map_err(automation)?;
         profile.expect = expect_edit::rules(&self.expect).map_err(automation)?;
         Ok(profile)
@@ -357,6 +420,7 @@ impl Form {
             Page::Connection => {
                 !self.reconnect
                     || self.kind.uses_host() && filled(&self.proxy)
+                    || self.kind.is_desktop() && filled(&self.jump)
                     || ssh
                         && (self.mosh
                             || self.post_quantum_only
@@ -619,6 +683,25 @@ mod tests {
         form.device = "COM3".into();
         let target = Target::Serial { device: "COM3".into(), baud: 115_200 };
         assert_eq!(form.profile(&[]).unwrap().target, target);
+    }
+
+    #[test]
+    fn desktops_come_back_as_they_were_saved() {
+        let text = "[[profile]]\nname = \"pc\"\nprotocol = \"rdp\"\nhost = \"pc\"\nport = 3390\n\
+                    user = \"ada\"\ndomain = \"CORP\"\njump = \"me@gate\"\n\
+                    [[profile]]\nname = \"pi\"\nprotocol = \"vnc\"\nhost = \"pi\"\n";
+        let file = marsa_core::ProfileFile::parse(text).unwrap();
+        for profile in &file.profiles {
+            assert!(profile.target.is_desktop());
+            let mut form = Form::edit(profile);
+            assert_eq!(form.profile(&file.profiles).as_ref(), Ok(profile));
+            // What was typed for a terminal is not kept with a desktop.
+            form.line_ending = LineEnding::Lf;
+            form.log = Some(LogFormat::Text);
+            assert_eq!(form.profile(&file.profiles).as_ref(), Ok(profile));
+            form.jump = "socks5://gate".into();
+            assert_eq!(form.checked(&file.profiles).unwrap_err().0, Page::Connection);
+        }
     }
 
     #[test]

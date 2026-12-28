@@ -33,6 +33,7 @@ use crate::chrome::{self, Action};
 use crate::cli_bundle;
 use crate::clipboard;
 use crate::connection_test::Probe;
+use crate::desktop_view;
 use crate::dialogs::{Asker, Prompt};
 use crate::emoji;
 use crate::file_drop::FileDrop;
@@ -218,6 +219,7 @@ impl App {
             picker: Picker::default(),
             transfer: None,
             home_shown: tabs.is_empty(),
+            full_screen: false,
             tab_count: tabs.len(),
             tab_in_view: None,
             tabs,
@@ -453,6 +455,8 @@ struct App {
     quick: String,
     /// The start page is shown instead of the active tab.
     home_shown: bool,
+    /// Nothing but the panes, on the whole screen.
+    full_screen: bool,
     /// How many tabs there were last frame: a new one hides the start page.
     tab_count: usize,
     /// The tab last scrolled into view in the tab bar: a newly chosen tab is
@@ -823,6 +827,8 @@ struct Term {
     reads_clipboard: bool,
     /// This is a pane of tmux.
     tmux: Option<tmux_tabs::TmuxPane>,
+    /// How the desktop is shown, when the session is one.
+    view: desktop_view::View,
 }
 
 /// A program asked to read the clipboard (OSC 52): which pane, the tab's
@@ -1006,6 +1012,11 @@ impl Term {
         let wake = ctx.clone();
         let miftah = Watch::new(Arc::new(KeychainStore::new()), move || wake.request_repaint());
         let ctx = ctx.clone();
+        // VNC mostly shares a screen that others look at too.
+        let size_of_desktop = match origin_target(&origin) {
+            Some(Target::Rdp { .. }) => desktop_view::Size::Follow,
+            _ => desktop_view::Size::Fit,
+        };
         let pane = Pane::start(session, size, runtime, move || ctx.request_repaint(), expect);
         Term {
             miftah,
@@ -1032,6 +1043,7 @@ impl Term {
             link: None,
             reads_clipboard: false,
             tmux: None,
+            view: desktop_view::View::new(size_of_desktop),
         }
     }
 
@@ -1046,6 +1058,11 @@ impl Term {
 }
 
 impl Term {
+    /// The desktop on show, if this is one; its note when it has ended.
+    fn desktop(&self) -> Option<marsa_core::desktop::Desktop> {
+        self.tunnels.desktop.clone().filter(|_| self.dropped.is_none())
+    }
+
     /// Log the session to a new file in the data directory, saying where.
     fn start_log(&self, format: LogFormat, ctx: &egui::Context) {
         let Some(dir) = session_log::default_dir() else {
@@ -1535,10 +1552,14 @@ impl eframe::App for App {
         if self.terminal_has_keys(ctx) {
             ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
         }
-        self.top_bars(ctx);
-        self.status_bar(ctx);
-        self.sidebar(ctx);
-        self.tab_bar(ctx);
+        self.keep_full_screen(ctx);
+        self.release_keys();
+        if !self.full_screen {
+            self.top_bars(ctx);
+            self.status_bar(ctx);
+            self.sidebar(ctx);
+            self.tab_bar(ctx);
+        }
         self.about_window(ctx);
         self.sftp_panel(ctx);
         self.transfer_window(ctx);
@@ -1625,7 +1646,17 @@ impl eframe::App for App {
             || self.paste_ask.is_some()
             || self.tmux_ask.is_some();
         let elsewhere = term.search.is_some() || self.renaming.is_some() || field || dialog;
-        let typed = if elsewhere || waiting { &[][..] } else { &keyboard[..] };
+        let mut typed = if elsewhere || waiting { &[][..] } else { &keyboard[..] };
+        let desktop = term.desktop();
+        if let Some(desktop) = &desktop {
+            // All of it is the desktop's, or nothing.
+            let here = !elsewhere && ctx.input(|i| i.viewport().focused != Some(false));
+            match here {
+                true => term.view.keys(desktop, typed, mods),
+                false => term.view.release(desktop),
+            }
+            typed = &[];
+        }
         term.search_panel(ctx);
         let focused_id = term.id;
         let mut input = Vec::new();
@@ -1682,6 +1713,7 @@ impl eframe::App for App {
         let mac = !ALT_IS_META;
         let keys = &self.keymap;
         let mut menu_choice = None;
+        let mut full_screen = self.full_screen;
         let mut miftah_changed = false;
         // Miftah's marks stay off while another window is up: they would
         // cover it.
@@ -1816,6 +1848,22 @@ impl eframe::App for App {
                         None => (cols, rows),
                     };
                 }
+                if let Some(desktop) = term.desktop() {
+                    let whole = rect.union(strip);
+                    let whole = if strip == egui::Rect::NOTHING { rect } else { whole };
+                    let mine = mouse_to == Some(index);
+                    let (id, full) = (term.id, self.full_screen);
+                    match term.view.show(ui, whole, id, &desktop, full, mine) {
+                        Some(desktop_view::Choice::FullScreen) => full_screen = !full,
+                        None => {}
+                    }
+                    if several && index == focus {
+                        let stroke = egui::Stroke::new(1.0_f32, ui.visuals().selection.bg_fill);
+                        let kind = egui::StrokeKind::Inside;
+                        ui.painter().rect_stroke(whole, 0.0, stroke, kind);
+                    }
+                    continue;
+                }
                 if mouse_to == Some(index) {
                     let modes = term.pane.with_screen(|screen| screen.modes());
                     let grid = Grid { area: rect, cell, cols, rows };
@@ -1920,6 +1968,7 @@ impl eframe::App for App {
                 }
             }
         });
+        self.set_full_screen(ctx, full_screen);
         self.tell_tmux();
         match filled {
             true => self.send_only(focused_id, &input),
@@ -1962,6 +2011,38 @@ impl eframe::App for App {
 }
 
 impl App {
+    /// Nothing but the tab's panes on the whole screen, or the window again.
+    fn set_full_screen(&mut self, ctx: &egui::Context, on: bool) {
+        if on != self.full_screen {
+            self.full_screen = on;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(on));
+        }
+    }
+
+    /// Keys held down in a desktop are let go when another pane or page has
+    /// the keyboard: Ctrl+Tab must not leave Ctrl held there.
+    fn release_keys(&mut self) {
+        let current = self.tabs.current().and_then(|tab| tab.item.focused()).map(|term| term.id);
+        let current = current.filter(|_| !self.home_shown);
+        for term in self.tabs.iter_mut().flat_map(|tab| tab.item.leaves_mut()) {
+            if Some(term.id) != current
+                && let Some(desktop) = term.desktop()
+            {
+                term.view.release(&desktop);
+            }
+        }
+    }
+
+    /// Full screen is for desktops: their bar leads out of it.
+    fn keep_full_screen(&mut self, ctx: &egui::Context) {
+        let tab = self.tabs.current().filter(|_| !self.home_shown);
+        let desktop =
+            tab.is_some_and(|tab| tab.item.leaves().iter().any(|term| term.desktop().is_some()));
+        if !desktop {
+            self.set_full_screen(ctx, false);
+        }
+    }
+
     /// Send `input`, typed into pane `focused`, to it and to the panes the broadcast setting
     /// adds (`tab`: the panes of the focused tab), each encoded with its own modes.
     fn send_typed(&mut self, focused: u64, tab: &[u64], input: &[Typed]) {
@@ -2084,7 +2165,10 @@ fn session_who(origin: &Origin) -> Who {
     };
     match target {
         Some(Target::Ssh { host, user, .. }) => Who::new(user.clone().unwrap_or(local), host),
-        Some(Target::Telnet { host, .. } | Target::Tcp { host, .. }) => Who::new(local, host),
+        Some(Target::Rdp { host, user, .. }) => Who::new(user.clone().unwrap_or(local), host),
+        Some(Target::Telnet { host, .. } | Target::Tcp { host, .. } | Target::Vnc { host, .. }) => {
+            Who::new(local, host)
+        }
         _ => Who::new(local, "localhost"),
     }
 }
@@ -2624,7 +2708,10 @@ impl App {
                     CloseReason::Error(why) => why,
                     _ => String::new(),
                 };
-                term.wait(&format!("Connection lost: {why}"), 0, now, now, true);
+                // A desktop taken over from elsewhere is not taken back.
+                let desktop = term.tunnels.desktop.as_ref();
+                let sent_away = desktop.is_some_and(|d| d.frame().farewell.is_some());
+                term.wait(&format!("Connection lost: {why}"), 0, now, now, !sent_away);
             }
         }
     }

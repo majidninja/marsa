@@ -26,6 +26,8 @@ pub enum Kind {
     Telnet,
     Tcp,
     Serial,
+    Vnc,
+    Rdp,
 }
 
 impl Kind {
@@ -37,6 +39,8 @@ impl Kind {
             Some(Target::Telnet { .. }) => Kind::Telnet,
             Some(Target::Tcp { .. }) => Kind::Tcp,
             Some(Target::Serial { .. }) => Kind::Serial,
+            Some(Target::Vnc { .. }) => Kind::Vnc,
+            Some(Target::Rdp { .. }) => Kind::Rdp,
         }
     }
 
@@ -47,6 +51,8 @@ impl Kind {
             Kind::Telnet => icon::GLOBE,
             Kind::Tcp => icon::PLUGS_CONNECTED,
             Kind::Serial => icon::USB,
+            Kind::Vnc => icon::MONITOR,
+            Kind::Rdp => icon::WINDOWS_LOGO,
         }
     }
 
@@ -58,6 +64,8 @@ impl Kind {
             Kind::Telnet => (236, 152, 64),
             Kind::Tcp => (86, 156, 240),
             Kind::Serial => (184, 124, 240),
+            Kind::Vnc => (240, 110, 150),
+            Kind::Rdp => (64, 200, 224),
         };
         if dark {
             Color32::from_rgb(r, g, b)
@@ -215,6 +223,8 @@ pub fn form_kind(kind: crate::profile_form::Kind) -> Kind {
         Form::Telnet => Kind::Telnet,
         Form::Tcp => Kind::Tcp,
         Form::Serial => Kind::Serial,
+        Form::Vnc => Kind::Vnc,
+        Form::Rdp => Kind::Rdp,
         Form::Shell => Kind::Local,
     }
 }
@@ -230,7 +240,8 @@ mod tests {
 
     #[test]
     fn every_kind_has_its_own_colour_and_icon() {
-        let kinds = [Kind::Local, Kind::Ssh, Kind::Telnet, Kind::Tcp, Kind::Serial];
+        let kinds =
+            [Kind::Local, Kind::Ssh, Kind::Telnet, Kind::Tcp, Kind::Serial, Kind::Vnc, Kind::Rdp];
         for (i, a) in kinds.iter().enumerate() {
             for b in &kinds[i + 1..] {
                 assert_ne!(a.color(true), b.color(true));

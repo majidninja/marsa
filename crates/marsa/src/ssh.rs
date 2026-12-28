@@ -223,7 +223,7 @@ pub async fn connect_with_tunnels<A: Ask + Sync + ?Sized>(
         let started = connection.start(spec).await.map_err(|e| e.to_string());
         list.push((spec.clone(), started));
     }
-    Ok((session, Tunnels { connection: Some(Arc::new(connection)), list, mosh }))
+    Ok((session, Tunnels { connection: Some(Arc::new(connection)), list, mosh, desktop: None }))
 }
 
 /// A forward and how its start went.
@@ -237,6 +237,8 @@ pub struct Tunnels {
     pub list: Vec<Tunnel>,
     /// How the shell's own link is doing, when it runs over Mosh.
     pub mosh: Option<mosh::Link>,
+    /// The session is this desktop, not a shell.
+    pub desktop: Option<marsa_core::desktop::Desktop>,
 }
 
 /// One line for the user about a forward: where it listens, or why not.

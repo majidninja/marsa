@@ -239,6 +239,35 @@ pub enum Target {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         program: Option<String>,
     },
+    /// A screen shared over VNC.
+    Vnc {
+        host: String,
+        #[serde(default = "default_vnc_port")]
+        port: u16,
+        /// SSH servers to go through (`"ops@bastion:2222,inner"`): `host`
+        /// is then a name the last of them knows.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        jump: Option<String>,
+        /// With `jump`, the proxy to the first of those servers.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        proxy: Option<Proxy>,
+    },
+    /// A Windows desktop, or xrdp and the like.
+    Rdp {
+        host: String,
+        #[serde(default = "default_rdp_port")]
+        port: u16,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        user: Option<String>,
+        /// The Windows domain of `user`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        domain: Option<String>,
+        /// As for VNC.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        jump: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        proxy: Option<Proxy>,
+    },
 }
 
 /// Seconds between SSH keep-alive requests when a profile names none.
@@ -263,6 +292,11 @@ impl Target {
         }
     }
 
+    /// Does it show a desktop instead of a terminal?
+    pub fn is_desktop(&self) -> bool {
+        matches!(self, Target::Vnc { .. } | Target::Rdp { .. })
+    }
+
     /// How often an SSH session asks the server for a sign of life; `None`
     /// for other kinds of target and for SSH profiles that turned it off.
     pub fn keepalive(&self) -> Option<Duration> {
@@ -282,6 +316,14 @@ fn default_ssh_port() -> u16 {
 
 fn default_telnet_port() -> u16 {
     23
+}
+
+fn default_vnc_port() -> u16 {
+    crate::transport::vnc::PORT
+}
+
+fn default_rdp_port() -> u16 {
+    crate::transport::rdp::PORT
 }
 
 fn default_baud() -> u32 {
@@ -465,10 +507,12 @@ mod tests {
                 Target::Serial { baud: 9600, .. } => "serial",
                 Target::Tcp { .. } => "tcp",
                 Target::Shell { program: Some(_) } => "shell",
+                Target::Vnc { port: 5901, jump: Some(_), .. } => "vnc",
+                Target::Rdp { port: 3389, domain: Some(_), .. } => "rdp",
                 other => panic!("unexpected {other:?}"),
             })
             .collect();
-        assert_eq!(protocols, ["ssh", "telnet", "serial", "tcp", "shell"]);
+        assert_eq!(protocols, ["ssh", "telnet", "serial", "tcp", "shell", "vnc", "rdp"]);
         let web = &file.profiles[0];
         assert!(web.reconnect && web.x11 && web.log == Some(LogFormat::Text));
         assert_eq!(web.snippets.len(), 1);

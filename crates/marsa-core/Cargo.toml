@@ -14,10 +14,14 @@ aes = "0.9"
 aes-gcm = "0.11"
 argon2 = "0.6"
 data-encoding = "2"
+des = "0.9"
 directories = "6.0.0"
 # The fake X11 cookie; already in the build through russh.
 getrandom = "0.4"
 hmac = "0.13"
+ironrdp = { version = "0.19", default-features = false, features = ["core", "connector", "session", "graphics", "cliprdr", "displaycontrol", "dvc", "svc", "input", "pdu"] }
+ironrdp-tls = { version = "0.3", default-features = false, features = ["rustls-ring"] }
+ironrdp-tokio = { version = "0.14", default-features = false }
 keyring = "4.2"
 # Mosh packs its messages with zlib; already in the build through png.
 miniz_oxide = "0.9"
@@ -33,6 +37,7 @@ serde.workspace = true
 # Windows Terminal colour schemes; already in the build through ureq.
 serde_json = "1"
 sha1 = "0.11"
+sha2 = "0.11"
 # TCP keep-alive timing (tokio sets only no-delay); already in the build through tokio.
 socket2 = "0.6"
 thiserror.workspace = true

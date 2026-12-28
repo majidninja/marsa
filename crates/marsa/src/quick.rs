@@ -3,12 +3,13 @@
 //! turned into a connection target.
 
 use marsa_core::Target;
+use marsa_core::transport::{rdp, vnc};
 
 use crate::ssh;
 
 /// What the bar understands, for its hint and for errors.
 pub const HELP: &str = "ssh [-i keyfile] [user@]host[:port], mosh [user@]host[:port], telnet host[:port], tcp host:port, \
-                        serial device [baud], shell [program]";
+                        serial device [baud], vnc host[:port], rdp [user@]host[:port], shell [program]";
 
 /// The target `text` describes, or what is wrong with it.
 pub fn parse(text: &str) -> Result<Target, String> {
@@ -50,6 +51,23 @@ pub fn parse(text: &str) -> Result<Target, String> {
             (host, Some(port)) => Target::Tcp { host, port, proxy: None },
             (_, None) => return Err("raw TCP needs a port: tcp host:port".into()),
         },
+        ["vnc", target] => {
+            let (host, port) = host_port(target)?;
+            Target::Vnc { host, port: port.unwrap_or(vnc::PORT), jump: None, proxy: None }
+        }
+        ["rdp", target] => {
+            let target = ssh::parse_target(target)?;
+            // Windows writes a domain in front: `CORP\ada`.
+            let (domain, user) = match target.user {
+                Some(user) => match user.split_once('\\') {
+                    Some((domain, user)) => (Some(domain.to_owned()), Some(user.to_owned())),
+                    None => (None, Some(user)),
+                },
+                None => (None, None),
+            };
+            let port = target.port.unwrap_or(rdp::PORT);
+            Target::Rdp { host: target.host, port, user, domain, jump: None, proxy: None }
+        }
         ["serial", device] => Target::Serial { device: device.to_string(), baud: 115_200 },
         ["serial", device, baud] => match baud.parse() {
             Ok(baud) if baud > 0 => Target::Serial { device: device.to_string(), baud },
@@ -83,6 +101,14 @@ mod tests {
         assert_eq!(parse("serial COM3 9600"), Ok(serial));
         let serial = Target::Serial { device: "/dev/ttyUSB0".into(), baud: 115_200 };
         assert_eq!(parse("serial /dev/ttyUSB0"), Ok(serial));
+        let vnc = |port| Target::Vnc { host: "pi".into(), port, jump: None, proxy: None };
+        assert_eq!((parse("vnc pi"), parse("vnc pi:5901")), (Ok(vnc(5900)), Ok(vnc(5901))));
+        let rdp = parse(r"rdp CORP\ada@pc").unwrap();
+        let Target::Rdp { port: 3389, user: Some(user), domain: Some(domain), .. } = &rdp else {
+            panic!("{rdp:?}")
+        };
+        assert_eq!((user.as_str(), domain.as_str()), ("ada", "CORP"));
+        assert!(matches!(parse("rdp pc"), Ok(Target::Rdp { user: None, domain: None, .. })));
         assert_eq!(parse("shell"), Ok(Target::Shell { program: None }));
         assert_eq!(parse("shell bash"), Ok(Target::Shell { program: Some("bash".into()) }));
     }

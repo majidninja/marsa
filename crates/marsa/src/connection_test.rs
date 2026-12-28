@@ -74,7 +74,8 @@ fn success(target: &Target, millis: u128) -> String {
         Target::Ssh { .. } => "Logged in",
         Target::Serial { .. } => "Opened the port",
         Target::Shell { .. } => "Started",
-        Target::Tcp { .. } | Target::Telnet { .. } => "Connected",
+        Target::Rdp { .. } => "Logged in",
+        Target::Tcp { .. } | Target::Telnet { .. } | Target::Vnc { .. } => "Connected",
     };
     format!("{done} ({millis} ms), then closed again.")
 }

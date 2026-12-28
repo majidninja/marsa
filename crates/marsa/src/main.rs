@@ -30,6 +30,8 @@ mod cli_scp;
 mod clipboard;
 mod connection_test;
 mod console;
+mod desktop_open;
+mod desktop_view;
 mod dialogs;
 mod emoji;
 mod expect_edit;
@@ -463,6 +465,11 @@ async fn run_profile(name: &str) -> ExitCode {
         Target::Tcp { host, port, proxy } => run_tcp(host, *port, proxy.as_ref()).await,
         Target::Telnet { host, port, proxy } => run_telnet(host, *port, proxy.as_ref()).await,
         Target::Serial { device, baud } => run_serial(device, &baud.to_string()).await,
+        Target::Vnc { .. } | Target::Rdp { .. } => {
+            eprintln!("marsa: {name} is a desktop, which a terminal cannot show.");
+            eprintln!("Start marsa without arguments and open it from the list.");
+            ExitCode::FAILURE
+        }
         Target::Shell { program } => {
             let command: Vec<&str> = program.as_deref().into_iter().collect();
             run_shell(&command).await

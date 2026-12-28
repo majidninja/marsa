@@ -185,17 +185,13 @@ fn note(ui: &mut egui::Ui, words: &str) {
 fn general(ui: &mut egui::Ui, form: &mut Form, folders: &[String]) -> bool {
     let mut browse = false;
     match form.kind {
-        Kind::Ssh | Kind::Telnet | Kind::Tcp => {
+        Kind::Ssh | Kind::Telnet | Kind::Tcp | Kind::Vnc | Kind::Rdp => {
             group(ui, "Server");
-            let port = match form.kind {
-                Kind::Ssh => "22",
-                Kind::Telnet => "23",
-                _ => "",
-            };
+            let port = form.kind.port().map(|port| port.to_string()).unwrap_or_default();
             line(ui, "Host", |ui| {
                 text(ui, &mut form.host, "host name or address", FIELD - 116.0);
                 ui.label("Port");
-                text(ui, &mut form.port, port, 64.0);
+                text(ui, &mut form.port, &port, 64.0);
             });
         }
         Kind::Serial => {
@@ -230,6 +226,21 @@ fn general(ui: &mut egui::Ui, form: &mut Form, folders: &[String]) -> bool {
             ui,
             "Tried in order: the key file (when ticked), the SSH agent, a key named for this host \
              in ~/.ssh/config, then a password (asked, and can be saved in the system keychain).",
+        );
+    }
+    if form.kind == Kind::Rdp {
+        line(ui, "User", |ui| text(ui, &mut form.user, "who logs in there", FIELD));
+        line(ui, "Domain", |ui| {
+            text(ui, &mut form.domain, "only for an account of a Windows domain", FIELD);
+        });
+        note(ui, "The password is asked for, and can be saved in the system keychain.");
+    }
+    if form.kind == Kind::Vnc {
+        note(
+            ui,
+            "A password is asked for when the server wants one, and can be saved in the system \
+             keychain. VNC itself is not encrypted: across a network you do not trust, go through \
+             an SSH server (page Connection).",
         );
     }
     group(ui, "In the session list");
@@ -269,6 +280,16 @@ fn connection(ui: &mut egui::Ui, form: &mut Form) {
                 ui,
                 "SSH servers to go through, in order. Empty follows ~/.ssh/config; \
                       \"none\" goes straight there.",
+            );
+        }
+        if form.kind.is_desktop() {
+            line(ui, "Through SSH", |ui| {
+                text(ui, &mut form.jump, "user@host:port, next", FIELD);
+            });
+            note(
+                ui,
+                "SSH servers to go through, in order, or none. The host is then a name the last \
+                 one knows; \"localhost\" is that server itself.",
             );
         }
         line(ui, "Proxy", |ui| {

@@ -7,6 +7,7 @@
 pub mod appearance;
 pub mod bundle;
 pub mod colorize;
+pub mod desktop;
 pub mod expect;
 pub mod health;
 pub mod highlight;
@@ -48,6 +49,12 @@ pub enum Error {
     Ssh(String),
     #[error("Mosh: {0}")]
     Mosh(String),
+    #[error("{0}")]
+    Desktop(String),
+    /// Nobody vouches for the server's certificate: the caller may show the
+    /// fingerprint and, if the user accepts, connect again with it.
+    #[error("the server's certificate is not known (SHA-256 {fingerprint})")]
+    Certificate { fingerprint: String, changed: bool },
     #[error("SFTP: {0}")]
     Sftp(String),
     #[error("SCP: {0}")]

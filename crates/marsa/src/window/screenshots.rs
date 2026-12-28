@@ -1903,6 +1903,197 @@ fn mosh_sessions() {
     wait(&mut harness, 5, &closed);
 }
 
+/// The SSH connection of the focused pane.
+fn term_connection(
+    harness: &mut Harness<'_, App>,
+) -> std::sync::Arc<marsa_core::transport::ssh::Connection> {
+    term(harness).tunnels.connection.clone().expect("a connection")
+}
+
+/// The pages for a desktop, and with `MARSA_VNC` and `MARSA_RDP`
+/// (`host:port`; the password in `MARSA_DESKTOP_PASSWORD`, the user of RDP
+/// in `MARSA_RDP_USER`) real ones: the questions, typing, the mouse, the
+/// sizes, full screen and the end. Set `MARSA_CONFIG_DIR` too: an accepted
+/// certificate is kept there.
+#[test]
+#[ignore = "draws the window on a GPU; run by scripts/screenshots.sh"]
+fn remote_desktops() {
+    use crate::profile_form::{Form, Kind, Page};
+
+    let Some(dir) = std::env::var_os("MARSA_SCREENSHOTS").map(PathBuf::from) else { return };
+    let runtime = tokio::runtime::Runtime::new().expect("start tokio");
+    let handle = runtime.handle().clone();
+    let mut harness = Harness::builder()
+        .with_size(SIZE)
+        .wgpu()
+        .build_eframe(|cc| App::create(cc, handle).expect("start the app"));
+    harness.state_mut().profiles_error = Some("not written by tests".into());
+    for (kind, page, name) in [
+        (Kind::Rdp, Page::General, "42-rdp-form"),
+        (Kind::Vnc, Page::General, "42b-vnc-form"),
+        (Kind::Vnc, Page::Connection, "42c-vnc-way"),
+    ] {
+        let mut form = Form::new("");
+        (form.kind, form.page) = (kind, page);
+        harness.state_mut().form = Some((form, None));
+        settle(&mut harness);
+        save(&mut harness, &dir, name);
+    }
+    harness.state_mut().form = None;
+
+    let var = |name: &str| std::env::var(name).ok();
+    let password = var("MARSA_DESKTOP_PASSWORD").unwrap_or_default();
+    let ctx = harness.ctx.clone();
+    let until = |harness: &mut Harness<'_, App>, what: &str, done: &dyn Fn(&App) -> bool| {
+        for _ in 0..300 {
+            harness.run_steps(2);
+            if done(harness.state()) {
+                harness.run_steps(4);
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        panic!("not in time: {what}; {:?}", harness.state().notice);
+    };
+    let desktop =
+        |app: &App| app.tabs.current().and_then(|t| t.item.focused()).and_then(|t| t.desktop());
+    let pane_sized = |app: &App| {
+        desktop(app).is_some_and(|desktop| {
+            let width = desktop.frame().width as f32;
+            (width - app.area.w).abs() < 20.0
+        })
+    };
+    // How much of the picture is lit: more than nothing.
+    let lit = |app: &App| {
+        desktop(app).is_some_and(|desktop| {
+            let frame = desktop.frame();
+            frame.pixels.chunks_exact(4).filter(|p| p[0] > 200).count() > 2000
+        })
+    };
+    let answer = |harness: &mut Harness<'_, App>, wrong_first: bool| {
+        until(harness, "the password is asked", &|app| app.dialog.is_some());
+        if wrong_first {
+            harness.state_mut().dialog.as_mut().unwrap().typed = "wrong".into();
+            harness.get_by_label("OK").click();
+            harness.run_steps(3);
+            until(harness, "it is asked again", &|app| app.dialog.is_some());
+        }
+        harness.state_mut().dialog.as_mut().unwrap().typed = password.clone();
+        harness.get_by_label("OK").click();
+        harness.run_steps(3);
+    };
+    // Where there is a keychain, saving the password is offered first.
+    let picture = |harness: &mut Harness<'_, App>| {
+        until(harness, "the picture", &|app| app.dialog.is_some() || lit(app));
+        if harness.state().dialog.is_some() {
+            harness.get_by_label("No").click();
+            harness.run_steps(3);
+        }
+        until(harness, "the picture", &lit);
+    };
+    let type_line = |harness: &mut Harness<'_, App>, text: &str| {
+        for c in text.chars() {
+            harness.event(egui::Event::Text(c.to_string()));
+        }
+        harness.run_steps(2);
+        harness.key_press(Key::Enter);
+        harness.run_steps(2);
+    };
+    // Letters of other keyboards, in a terminal that knows them.
+    let letters = |harness: &mut Harness<'_, App>, name: &str| {
+        let read = format!("LANG=C.UTF-8 xterm -u8 -e 'head -1 > /tmp/marsa-letters-{name}'");
+        type_line(harness, &read);
+        settle(harness);
+        type_line(harness, "\u{e9}t\u{e9} \u{416} \u{645}\u{631}\u{62d}\u{628}\u{627} \u{20ac}");
+        settle(harness);
+    };
+    let click = |harness: &mut Harness<'_, App>, pos: egui::Pos2| {
+        harness.event(egui::Event::PointerMoved(pos));
+        harness.run_steps(2);
+        for pressed in [true, false] {
+            let (button, modifiers) = (egui::PointerButton::Primary, egui::Modifiers::NONE);
+            harness.event(egui::Event::PointerButton { pos, button, pressed, modifiers });
+            harness.run_steps(2);
+        }
+    };
+
+    if let Some(place) = var("MARSA_VNC") {
+        harness.state_mut().quick_connect(&ctx, format!("vnc {place}"));
+        answer(&mut harness, true);
+        picture(&mut harness);
+        settle(&mut harness);
+        save(&mut harness, &dir, "43-vnc");
+        // Into the terminal there.
+        let pane = harness.state().area;
+        let middle = egui::pos2(pane.x + pane.w * 0.45, pane.y + pane.h * 0.3);
+        click(&mut harness, middle);
+        type_line(&mut harness, "clear; echo Typed-$((40+2)) > /tmp/marsa-vnc");
+        letters(&mut harness, "vnc");
+        harness.get_by_label("Actual size").click();
+        settle(&mut harness);
+        save(&mut harness, &dir, "43b-vnc-actual");
+        harness.get_by_label("Match pane").click();
+        until(&mut harness, "it took the size of the pane", &pane_sized);
+        settle(&mut harness);
+        save(&mut harness, &dir, "43c-vnc-follow");
+        let full = |harness: &Harness<'_, App>| harness.state().full_screen;
+        harness.get_by_label_contains("Full screen").click();
+        settle(&mut harness);
+        assert!(full(&harness));
+        save(&mut harness, &dir, "43d-vnc-full");
+        harness.get_by_label_contains("Leave full screen").click();
+        settle(&mut harness);
+        assert!(!full(&harness));
+    }
+
+    // The same through an SSH server, whose key and address `~/.ssh` knows.
+    if let (Some(place), Some(jump)) = (var("MARSA_VNC"), var("MARSA_DESKTOP_JUMP")) {
+        let (host, port) = place.rsplit_once(':').unwrap();
+        let (host, port, jump) = (host.to_owned(), port.parse().unwrap(), Some(jump));
+        let target = Target::Vnc { host, port, jump, proxy: None };
+        let origin = Origin::Quick { text: "vnc behind ssh".into(), target };
+        harness.state_mut().open(&ctx, origin, Place::NewTab);
+        answer(&mut harness, false);
+        picture(&mut harness);
+        let app = harness.state();
+        let term = app.tabs.current().and_then(|tab| tab.item.focused()).unwrap();
+        assert!(term.tunnels.connection.is_some());
+        settle(&mut harness);
+        save(&mut harness, &dir, "43e-vnc-through-ssh");
+        // The server goes: the pane says so, and is asked to come back.
+        let connection = term_connection(&mut harness);
+        runtime.block_on(connection.closer());
+        until(&mut harness, "the loss is noticed", &|app| {
+            let term = app.tabs.current().and_then(|tab| tab.item.focused());
+            term.is_some_and(|term| term.dropped.is_some() && term.desktop().is_none())
+        });
+        settle(&mut harness);
+        save(&mut harness, &dir, "43f-vnc-lost");
+    }
+
+    let Some(place) = var("MARSA_RDP") else { return };
+    let user = var("MARSA_RDP_USER").unwrap();
+    let tabs = harness.state().tabs.len();
+    harness.state_mut().quick_connect(&ctx, format!("rdp {user}@{place}"));
+    answer(&mut harness, false);
+    until(&mut harness, "the certificate is asked about", &|app| app.dialog.is_some());
+    save(&mut harness, &dir, "44-rdp-certificate");
+    harness.get_by_label("Yes").click();
+    harness.run_steps(3);
+    picture(&mut harness);
+    let pane = harness.state().area;
+    until(&mut harness, "it took the size of the pane", &pane_sized);
+    settle(&mut harness);
+    save(&mut harness, &dir, "44b-rdp");
+    click(&mut harness, egui::pos2(pane.x + 250.0, pane.y + 200.0));
+    type_line(&mut harness, "clear; echo Typed-$((40+2)) > /tmp/marsa-rdp");
+    letters(&mut harness, "rdp");
+    harness.event(egui::Event::Paste("echo pasted > /tmp/marsa-pasted".into()));
+    settle(&mut harness);
+    save(&mut harness, &dir, "44c-rdp-typed");
+    assert_eq!(harness.state().tabs.len(), tabs + 1);
+}
+
 /// The lock hides everything, lets nothing through to the shell, and goes
 /// away with the right password only.
 #[test]

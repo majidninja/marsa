@@ -444,6 +444,11 @@ pub fn describe(target: Option<&Target>) -> String {
         },
         Some(Target::Telnet { host, port, .. }) => format!("Telnet {host}:{port}"),
         Some(Target::Tcp { host, port, .. }) => format!("TCP {host}:{port}"),
+        Some(Target::Vnc { host, port, .. }) => format!("VNC {host}:{port}"),
+        Some(Target::Rdp { host, port, user, .. }) => match user {
+            Some(user) => format!("RDP {user}@{host}:{port}"),
+            None => format!("RDP {host}:{port}"),
+        },
         Some(Target::Serial { device, baud }) => format!("Serial {device} at {baud} baud"),
     }
 }

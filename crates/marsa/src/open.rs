@@ -8,11 +8,15 @@ use marsa_core::transport::shell::{self, ShellOptions};
 use marsa_core::transport::telnet::{self, TelnetOptions};
 use marsa_core::{Session, Target, transport::tcp};
 
+use crate::desktop_open::{self, Address, User};
 use crate::saved::Ask;
 use crate::ssh;
 
 /// How long a TCP or Telnet connection may take to be accepted.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The usual size of a character, in pixels.
+const CELL: (u16, u16) = (8, 17);
 
 /// Connect to `target` with a terminal of `size` (columns, rows), asking
 /// the person through `ask` for whatever SSH needs. `profile` names the saved
@@ -35,6 +39,19 @@ pub async fn connect<A: Ask + Sync + ?Sized>(
         Target::Telnet { host, port, proxy } => {
             let options = TelnetOptions { cols, rows, ..TelnetOptions::default() };
             telnet::connect_via(proxy.as_ref(), host, *port, CONNECT_TIMEOUT, options).await
+        }
+        Target::Vnc { host, port, jump, proxy } => {
+            let (jump, proxy) = (jump.as_deref(), proxy.as_ref());
+            let address = Address { host, port: *port, jump, proxy };
+            return desktop_open::vnc(profile, &address, ask).await;
+        }
+        Target::Rdp { host, port, user, domain, jump, proxy } => {
+            let (jump, proxy) = (jump.as_deref(), proxy.as_ref());
+            let address = Address { host, port: *port, jump, proxy };
+            let user = User { name: user.as_deref(), domain: domain.as_deref() };
+            // About what the terminal takes; the window asks for its own.
+            let size = ((cols * CELL.0).max(800), (rows * CELL.1).max(600));
+            return desktop_open::rdp(profile, &address, &user, size, ask).await;
         }
         Target::Serial { device, baud } => serial::open(&SerialOptions::new(device, *baud)).await,
         Target::Shell { program } => {

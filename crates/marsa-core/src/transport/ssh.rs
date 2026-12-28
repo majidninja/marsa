@@ -637,6 +637,13 @@ impl Connection {
         .await
     }
 
+    /// A connection to `host`:`port` as seen from the server, without a
+    /// port on this machine. It ends with this [`Connection`].
+    pub async fn reach(&self, host: &str, port: u16) -> Result<Box<dyn crate::desktop::Wire>> {
+        let peer = std::net::SocketAddr::from(([127, 0, 0, 1], 0));
+        Ok(Box::new(direct_tcpip(&self.handle, host.to_owned(), port, peer).await?))
+    }
+
     /// Dynamic forwarding (`ssh -D`): a SOCKS5 proxy on `bind` whose
     /// connections are opened from the server.
     pub async fn forward_dynamic(&self, bind: &str) -> Result<Forward> {
