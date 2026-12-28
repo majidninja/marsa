@@ -10,6 +10,10 @@ on:
     paths: [".github/workflows/release.yml"]
   workflow_dispatch:
 
+# The token the jobs get can read the repository and nothing more.
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: never
 
@@ -20,10 +24,12 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       # Its own cache: C libraries built on a newer system do not link here.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           prefix-key: v0-rust-ubuntu-22.04
       - run: cargo build --release --locked -p marsa
@@ -62,13 +68,22 @@ jobs:
           cp packaging/linux/marsa.svg AppDir/usr/share/icons/hicolor/scalable/apps/
           cp packaging/linux/AppRun AppDir/AppRun
           chmod 755 AppDir/AppRun AppDir/usr/bin/marsa
+          # A fixed version of the tool and of the part it puts at the
+          # start of the AppImage, each checked against its checksum: what
+          # was published under a moving tag today is not run tomorrow.
           curl -fsSL -o appimagetool \
-            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+            https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+          curl -fsSL -o runtime-x86_64 \
+            https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+          sha256sum -c - <<'SUMS'
+          ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  appimagetool
+          2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  runtime-x86_64
+          SUMS
           chmod 755 appimagetool
-          ./appimagetool AppDir marsa-linux-x86_64.AppImage
+          ./appimagetool --runtime-file runtime-x86_64 AppDir marsa-linux-x86_64.AppImage
           chmod 755 marsa-linux-x86_64.AppImage
           ./marsa-linux-x86_64.AppImage --version
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: marsa-linux-x86_64
           path: |
@@ -81,9 +96,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo build --release --locked -p marsa
       # marsa.exe is the window; marsa.com, made from it, is the command line.
       - shell: pwsh
@@ -110,7 +127,7 @@ jobs:
       # Check: install it without its pages, use it, and remove it again.
       - shell: pwsh
         run: packaging/windows/check-installer.ps1 marsa-windows-x86_64.msi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: marsa-windows-x86_64
           path: |
@@ -121,11 +138,13 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo build --release --locked -p marsa --target aarch64-apple-darwin
       - run: cargo build --release --locked -p marsa --target x86_64-apple-darwin
       # One universal binary for Apple silicon and Intel Macs.
@@ -169,7 +188,7 @@ jobs:
           ls -l /tmp/marsa-dmg /tmp/marsa-dmg/Marsa.app/Contents/Resources
           /tmp/marsa-dmg/Marsa.app/Contents/MacOS/marsa --version
           hdiutil detach /tmp/marsa-dmg
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: marsa-macos-universal
           path: |
@@ -182,11 +201,22 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # For the signed statement of where the files were built.
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: dist
           merge-multiple: true
+      # A statement, signed by GitHub, that these files were built by this
+      # workflow from this commit: `gh attestation verify <file> --repo
+      # majidninja/marsa` checks a download against it. SHA256SUMS alone only
+      # says a download is whole. A failure here does not hold a release up.
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        continue-on-error: true
+        with:
+          subject-path: dist/*
       - run: |
           cd dist
           sha256sum * > SHA256SUMS
