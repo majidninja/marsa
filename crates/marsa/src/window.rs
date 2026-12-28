@@ -179,6 +179,8 @@ impl App {
             imported: mpsc::channel(),
             palette: None,
             palette_button: egui::Rect::NOTHING,
+            tmux: HashMap::new(),
+            tmux_ask: None,
             broadcast: Broadcast::default(),
             saver,
             opened: mpsc::channel(),
@@ -505,6 +507,10 @@ struct App {
     /// Where the toolbar's "All commands" button is: a press there is left
     /// to the button, which closes the open palette itself.
     palette_button: egui::Rect,
+    /// What of each tmux is on show, by the pane it runs in.
+    tmux: HashMap<u64, tmux_tabs::Shown>,
+    /// The question before something in tmux is ended.
+    tmux_ask: Option<tmux_tabs::Ask>,
     /// Writes `profiles.toml` off the UI thread, newest list last.
     saver: tokio::sync::mpsc::UnboundedSender<ProfileFile>,
 }
@@ -815,6 +821,8 @@ struct Term {
     /// The program may ask for the clipboard (OSC 52 read), as last told
     /// to the pane.
     reads_clipboard: bool,
+    /// This is a pane of tmux.
+    tmux: Option<tmux_tabs::TmuxPane>,
 }
 
 /// A program asked to read the clipboard (OSC 52): which pane, the tab's
@@ -1023,6 +1031,7 @@ impl Term {
             watching: 0,
             link: None,
             reads_clipboard: false,
+            tmux: None,
         }
     }
 
@@ -1435,6 +1444,7 @@ impl eframe::App for App {
             drop(tab.item.close_where(ended));
         }
         drop(self.tabs.close_where(Layout::is_empty));
+        self.follow_tmux(ctx);
         self.take_opened(ctx);
         // A tab that just opened is shown; with none left, the start page is.
         if self.tabs.len() > self.tab_count {
@@ -1544,6 +1554,7 @@ impl eframe::App for App {
         self.appearance_window(ctx);
         self.clipboard_window(ctx);
         self.paste_window(ctx);
+        self.tmux_window(ctx);
         self.bundle_window(ctx);
         if let Some(form) = &mut self.keygen_window
             && form.show(ctx, &self.runtime)
@@ -1611,7 +1622,8 @@ impl eframe::App for App {
             || self.import.is_some()
             || self.palette.is_some()
             || self.snippet_window.is_some()
-            || self.paste_ask.is_some();
+            || self.paste_ask.is_some()
+            || self.tmux_ask.is_some();
         let elsewhere = term.search.is_some() || self.renaming.is_some() || field || dialog;
         let typed = if elsewhere || waiting { &[][..] } else { &keyboard[..] };
         term.search_panel(ctx);
@@ -1709,7 +1721,13 @@ impl eframe::App for App {
             }
             // Dividers can be dragged; the panes do not see the mouse then.
             let mut on_divider = false;
-            for (index, divider) in layout.dividers(self.area).into_iter().enumerate() {
+            // tmux divides its windows itself, in whole cells.
+            let in_tmux = layout.focused().and_then(|term| term.tmux);
+            let dividers = match in_tmux {
+                Some(_) => Vec::new(),
+                None => layout.dividers(self.area),
+            };
+            for (index, divider) in dividers.into_iter().enumerate() {
                 let id = ui.id().with(("divider", index));
                 let response = ui.interact(divider_rect(divider), id, egui::Sense::drag());
                 if response.hovered() || response.dragged() {
@@ -1725,8 +1743,13 @@ impl eframe::App for App {
                     layout.drag_divider(index, at, self.area);
                 }
             }
-            let rects: Vec<egui::Rect> =
+            let mut rects: Vec<egui::Rect> =
                 layout.rects(self.area).into_iter().map(egui_rect).collect();
+            for (rect, term) in rects.iter_mut().zip(layout.leaves()) {
+                if let Some(pane) = term.tmux {
+                    *rect = pane.rect(full.min, cell);
+                }
+            }
             // A press inside another pane focuses it first.
             let pressed = ui.input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()));
             let pressed = pressed.flatten().filter(|pos| !over_window(ui, *pos));
@@ -1767,16 +1790,31 @@ impl eframe::App for App {
                     ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
                 }
                 // A gap of one point between panes.
-                let rect = if several { rect.shrink(1.0) } else { rect };
+                let rect = if several && term.tmux.is_none() { rect.shrink(1.0) } else { rect };
                 // The scrollbar's strip is kept out of the text.
                 let (rect, strip) = match self.appearance.hide_scrollbar {
                     false => scrollbar::split(rect),
                     true => (rect, egui::Rect::NOTHING),
                 };
-                let (cols, rows) = grid_size(rect.size(), cell);
+                let (rect, strip, (cols, rows)) = match term.tmux {
+                    // Its size is tmux's to say; the bar is in the gap after it.
+                    Some(pane) => {
+                        let whole = pane.rect(full.min, cell);
+                        let bar = if strip == egui::Rect::NOTHING {
+                            strip
+                        } else {
+                            pane.strip(full, cell)
+                        };
+                        (whole, bar, (pane.cell.cols, pane.cell.rows))
+                    }
+                    None => (rect, strip, grid_size(rect.size(), cell)),
+                };
                 term.pane.resize(cols, rows);
                 if index == focus {
-                    self.size = (cols, rows);
+                    self.size = match term.tmux {
+                        Some(_) => grid_size(scrollbar::split(full).0.size(), cell),
+                        None => (cols, rows),
+                    };
                 }
                 if mouse_to == Some(index) {
                     let modes = term.pane.with_screen(|screen| screen.modes());
@@ -1882,6 +1920,7 @@ impl eframe::App for App {
                 }
             }
         });
+        self.tell_tmux();
         match filled {
             true => self.send_only(focused_id, &input),
             false => self.send_typed(focused_id, &tab_ids, &input),
@@ -2871,6 +2910,9 @@ impl App {
     }
 
     fn tab_action(&mut self, ctx: &egui::Context, action: TabAction) {
+        if self.tmux_action(&action) {
+            return;
+        }
         match action {
             TabAction::New => self.open(ctx, Origin::LocalShell, Place::NewTab),
             TabAction::Duplicate(index) => {
@@ -3216,6 +3258,10 @@ impl App {
                 }
                 return;
             }
+            Command::Tmux => {
+                self.start_tmux();
+                return;
+            }
             Command::SendBreak => {
                 let focused = self.tabs.current().and_then(|tab| tab.item.focused());
                 match focused {
@@ -3543,6 +3589,7 @@ impl App {
         if let Some((index, name)) = renamed {
             self.renaming = None;
             if let Some(name) = name {
+                self.tmux_renamed(index, &name);
                 self.tabs.rename(index, Some(name));
             }
         }
@@ -3591,7 +3638,9 @@ impl App {
         }
         if let Some(index) = close {
             self.renaming = None;
-            drop(self.tabs.close(index));
+            if !self.ask_tmux_close(index, true) {
+                drop(self.tabs.close(index));
+            }
         }
         if new {
             self.tab_action(ctx, TabAction::New);
@@ -5868,6 +5917,8 @@ mod tests {
         assert_eq!(Typed::Bytes(vec![3]).encode(&special).unwrap(), [3]);
     }
 }
+
+mod tmux_tabs;
 
 #[cfg(test)]
 mod screenshots;

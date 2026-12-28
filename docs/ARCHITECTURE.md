@@ -43,6 +43,7 @@ the commit message.
 | Async runtime | `tokio` | Required by the SSH stack; mature on all three platforms. |
 | SSH | `russh` | Pure Rust: no OpenSSL or libssh to ship or cross-compile. |
 | SFTP | `russh-sftp` | Runs over a `russh` channel. |
+| tmux | own code (`marsa_core::tmux`) | Control mode (`tmux -CC`) is lines of text over any session. A pane looks for its start in the output; from there the client answers for tmux and makes one `Session` per tmux pane. `window/tmux_tabs.rs` keeps the tabs in step with what tmux reports: tmux decides the windows and sizes, the window only tells it the room and the focus. |
 | Mosh | own code (`transport::mosh`) with `ocb3` + `aes` (AES-128-OCB) and `miniz_oxide` (zlib) | The protocol is small once SSH does the login. A server screen that does not start at the one shown is left unacknowledged instead of being kept beside it, so no second terminal grid is needed. Pure Rust on all three platforms. |
 | SCP | own code over an SSH exec channel | The protocol is small. |
 | Serial | `tokio-serial` (`serialport`) | Works on Linux, Windows, macOS. |

@@ -18,6 +18,7 @@ use marsa_core::line_ending::LineEnding;
 use marsa_core::secrets::{Secret, SecretKind, SecretStore};
 use marsa_core::session::{self, Borrowed};
 use marsa_core::session_log::{self as session_log, LineStamper, LogFormat, SessionLog};
+use marsa_core::tmux;
 use marsa_core::zmodem::{Detector, Start};
 use marsa_core::{CloseReason, Event, Input, Session};
 use marsa_term::{ClipboardRead, DEFAULT_SCROLLBACK, TermEvent, Terminal};
@@ -50,6 +51,97 @@ struct Status {
     copied: Option<(bool, String)>,
     /// The program asked for the clipboard (OSC 52 read), not answered yet.
     clipboard_read: Option<ClipboardRead>,
+    /// What the screen would answer to the program is not sent.
+    quiet: bool,
+    /// tmux's control mode runs in this session.
+    tmux: Option<tmux::Control>,
+}
+
+/// Looks for tmux's control mode in a session's output, and has it read
+/// while it runs.
+#[derive(Default)]
+struct Tmux {
+    /// How much of [`tmux::START`] the output ended with.
+    matched: usize,
+    client: Option<(tmux::Client, tmux::Control)>,
+    /// The screen says that tmux is in the tabs.
+    told: bool,
+}
+
+/// What the screen of the pane that carries tmux says.
+const TMUX_NOTE: &str = "tmux's windows are open as tabs. Press Esc here to detach.";
+
+impl Tmux {
+    /// Take tmux's part out of `data`; what is left is for the screen.
+    async fn take(
+        &mut self,
+        data: Vec<u8>,
+        shared: &Shared,
+        input: &UnboundedSender<Input>,
+    ) -> Vec<u8> {
+        let (mut shown, mut rest) = (Vec::new(), data);
+        loop {
+            if let Some((client, control)) = &mut self.client {
+                let after = match control.given_up() {
+                    true => {
+                        client.end().await;
+                        Some(rest)
+                    }
+                    false => client.feed(&rest).await,
+                };
+                if !self.told && control.ready() {
+                    self.told = true;
+                    shown.extend(format!("\r\n\x1b[0;7m {TMUX_NOTE} \x1b[0m\r\n").bytes());
+                }
+                let Some(after) = after else { return shown };
+                rest = after;
+                self.client = None;
+                shared.status().tmux = None;
+                continue;
+            }
+            let before = self.matched;
+            let Some(end) = self.find(&rest) else {
+                shown.extend(rest);
+                return shown;
+            };
+            if before > 0 && end < tmux::START.len() {
+                // The screen has the first part of it: end that there.
+                shown.extend(b"\x1b\\");
+            } else {
+                shown.extend(&rest[..end - tmux::START.len()]);
+            }
+            rest.drain(..end);
+            let (client, control) = tmux::Client::new(input.clone());
+            shared.status().tmux = Some(control.clone());
+            self.client = Some((client, control));
+            self.told = false;
+        }
+    }
+
+    /// Where in `data` tmux's start ends.
+    fn find(&mut self, data: &[u8]) -> Option<usize> {
+        for (at, byte) in data.iter().enumerate() {
+            if *byte != tmux::START[self.matched] {
+                self.matched = 0;
+            }
+            if *byte == tmux::START[self.matched] {
+                self.matched += 1;
+            }
+            if self.matched == tmux::START.len() {
+                self.matched = 0;
+                return Some(at + 1);
+            }
+        }
+        None
+    }
+
+    /// The session is over, and tmux's control mode with it.
+    async fn end(&mut self, shared: &Shared) {
+        if let Some((mut client, _)) = self.client.take() {
+            client.end().await;
+        }
+        shared.status().tmux = None;
+    }
 }
 
 /// A log being written: output goes to its writer thread.
@@ -254,6 +346,7 @@ impl Pane {
         self.cancel_transfer();
         self.shared.generation.fetch_add(1, Ordering::SeqCst);
         self.shared.status().closed = None;
+        self.shared.status().tmux = None;
         *self.shared.expect() = expect;
         self.to_session = session.input();
         self.input = attach(&self.shared, session, runtime, wake);
@@ -311,8 +404,27 @@ impl Pane {
             // Typing would land in the middle of the transfer's blocks.
             return;
         }
+        let bytes = bytes.into();
+        if let Some(control) = self.tmux() {
+            // tmux would take typing for commands.
+            if matches!(bytes[..], [0x1b] | [0x03] | [0x04]) {
+                control.detach();
+            }
+            return;
+        }
         self.shared.screen().scroll_to_bottom();
-        let _ = self.input.send(Input::Data(self.line_ending.apply(bytes.into())));
+        let _ = self.input.send(Input::Data(self.line_ending.apply(bytes)));
+    }
+
+    /// tmux's control mode, while it runs in this session.
+    pub fn tmux(&self) -> Option<tmux::Control> {
+        self.shared.status().tmux.clone()
+    }
+
+    /// Do not answer the program's questions to the terminal: something
+    /// between here and there does.
+    pub fn keep_quiet(&self) {
+        self.shared.status().quiet = true;
     }
 
     /// Send a break (serial lines, Telnet); other sessions ignore it.
@@ -546,6 +658,7 @@ async fn show(
     wake: impl Fn() + Send + 'static,
 ) {
     let mut detector = Detector::new();
+    let mut tmux = Tmux::default();
     while let Some(event) = session.next_event().await {
         if shared.generation.load(Ordering::SeqCst) != generation {
             // Replaced by a restart: this session is no longer shown.
@@ -558,6 +671,11 @@ async fn show(
                     // A transfer that just ended drops the data: it was
                     // the tail of the transfer, not something to show.
                     let _ = feed.send(data).await;
+                    continue;
+                }
+                let data = tmux.take(data, &shared, &input).await;
+                if data.is_empty() {
+                    wake();
                     continue;
                 }
                 shared.to_log(&data);
@@ -583,7 +701,11 @@ async fn show(
                 };
                 for event in events {
                     match event {
-                        TermEvent::Reply(bytes) => drop(input.send(Input::Data(bytes))),
+                        TermEvent::Reply(bytes) => {
+                            if !shared.status().quiet {
+                                let _ = input.send(Input::Data(bytes));
+                            }
+                        }
                         TermEvent::Title(title) => shared.status().title = title,
                         TermEvent::Bell => shared.status().bells += 1,
                         TermEvent::WorkingDir(dir) => shared.status().working_dir = Some(dir),
@@ -606,7 +728,10 @@ async fn show(
                     }
                 }
             }
-            Event::Closed(reason) => shared.status().closed = Some(reason),
+            Event::Closed(reason) => {
+                tmux.end(&shared).await;
+                shared.status().closed = Some(reason);
+            }
         }
         wake();
     }
@@ -651,6 +776,30 @@ mod tests {
             step("Password: ", Answer::Password),
             step("$ ", Answer::Bytes(b"id\r".to_vec())),
         ])
+    }
+
+    #[tokio::test]
+    async fn tmux_control_mode_stays_off_the_screen() {
+        let (pane, mut far, mut wakes) = pane_sized((70, 9), None);
+        far.write_all(b"$ tmux\r\n\x1bP10").await.unwrap();
+        until(&mut wakes, || pane.with_screen(|screen| screen.text()).contains("tmux")).await;
+        assert!(pane.tmux().is_none());
+        far.write_all(b"00p%begin 1 2 0\r\n%end 1 2 0\r\n%session-changed $0 m\r\n").await.unwrap();
+        assert!(read(&mut far, 12).await.starts_with(b"list-windows"));
+        far.write_all(b"%begin 1 3 1\r\n%end 1 3 1\r\n").await.unwrap();
+        until(&mut wakes, || pane.with_screen(|screen| screen.text()).contains("Esc here")).await;
+        // Typing here is not for tmux; Esc leaves it.
+        pane.send(*b"kill-server\r");
+        pane.send(*b"\x1b");
+        let mut seen = Vec::new();
+        while !seen.ends_with(b"detach-client\n") {
+            seen.extend(read(&mut far, 1).await);
+        }
+        assert!(!String::from_utf8(seen).unwrap().contains("kill-server"));
+        far.write_all(b"%exit\r\n\x1b\\[detached]\r\n").await.unwrap();
+        until(&mut wakes, || pane.with_screen(|screen| screen.text()).contains("[detached]")).await;
+        assert!(pane.tmux().is_none());
+        assert!(!pane.with_screen(|screen| screen.text()).contains("%exit"));
     }
 
     #[tokio::test]

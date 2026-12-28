@@ -51,6 +51,8 @@ pub enum Command {
     EditHighlights,
     Tunnels,
     NewSshKey,
+    /// tmux's windows as tabs.
+    Tmux,
     /// Lock the window until the password is typed.
     Lock,
     Appearance,
@@ -123,6 +125,7 @@ pub const ALL: &[Command] = &[
     Command::ZoomReset,
     Command::HexView,
     Command::SendBreak,
+    Command::Tmux,
     Command::ExportProfiles,
     Command::ImportProfiles,
     Command::UpdateCheck,
@@ -185,6 +188,7 @@ impl Command {
             Command::ZoomReset => "zoom-reset",
             Command::HexView => "hex-view",
             Command::SendBreak => "send-break",
+            Command::Tmux => "tmux",
             Command::ExportProfiles => "export-profiles",
             Command::ImportProfiles => "import-profiles",
             Command::UpdateCheck => "update-check",
@@ -252,6 +256,7 @@ impl Command {
             Command::ZoomReset => "Reset zoom: terminal text at the Settings size",
             Command::HexView => "Hex view of the output on/off",
             Command::SendBreak => "Send break (serial, Telnet)",
+            Command::Tmux => "Open tmux windows as tabs",
             Command::ExportProfiles => "Export profiles to an encrypted file",
             Command::ImportProfiles => "Import profiles from an encrypted export",
             Command::UpdateCheck => "Check for a newer release at start on/off",
@@ -319,6 +324,7 @@ impl Command {
             | Command::ZoomReset
             | Command::HexView
             | Command::SendBreak
+            | Command::Tmux
             | Command::ExportProfiles
             | Command::ImportProfiles
             | Command::UpdateCheck => return None,

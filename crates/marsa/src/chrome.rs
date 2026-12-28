@@ -148,6 +148,8 @@ pub const MENUS: &[(&str, &[Item])] = &[
                 ],
             ),
             c(Command::SendBreak),
+            SEP,
+            c(Command::Tmux),
         ],
     ),
     (

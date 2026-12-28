@@ -295,6 +295,7 @@ or "All commands" again closes it. The commands:
 | Reset zoom: terminal text at the Settings size | Back to the font size chosen in Settings |
 | Hex view of the output on/off | Shows the output as hex bytes with text beside |
 | Send break (serial, Telnet) | Sends a break signal |
+| Open tmux windows as tabs | Starts tmux in the focused session, its windows as tabs of Marsa |
 | Export profiles to an encrypted file | Like `marsa export`, from the window |
 | Import profiles from an encrypted export | Like `marsa import <file>`, from the window |
 | Check for a newer release at start on/off | Opt-in check of the project's latest release (nothing is downloaded) |
@@ -404,6 +405,24 @@ shell over Mosh" on the Connection page of an SSH session (`mosh = true` in
 - **What Mosh does not carry**: X11, and the shell's reports of its folder, so
   the SFTP panel does not follow `cd`. Fast output may skip lines on its way to
   the last screen, so they are missing in the scrollback and in logs.
+
+### tmux windows as tabs
+
+Terminal ▸ **Open tmux windows as tabs** types `tmux -CC attach || tmux -CC
+new-session` in the focused session, on this computer or on a server. You can also type
+`tmux -CC` yourself, with any options. Every tmux window becomes a tab and every tmux
+pane a pane, with its own scrollback, search, selection and mouse.
+
+- New windows, splits, names and closed panes follow in both directions, also when they
+  are made from another terminal.
+- In a tmux tab, "Split" and "Duplicate tab" make a tmux pane or window. The focus
+  shortcuts work as usual; the "Move divider" shortcuts resize the tmux pane. Dividers
+  cannot be dragged with the mouse there.
+- Closing a tmux tab or pane asks first: **End it** ends what runs in it, **Detach**
+  closes all of tmux's tabs and leaves everything running.
+- The tab tmux was started in stays open and carries the connection. Press Esc in it to
+  detach. When that tab closes or loses its connection, tmux keeps running on its side;
+  open it again to get the tabs back.
 
 ### Post-quantum SSH
 

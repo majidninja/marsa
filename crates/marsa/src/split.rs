@@ -54,6 +54,17 @@ impl<T> Layout<T> {
         Layout { root: Some(Node::Leaf(item)), focus: 0 }
     }
 
+    /// A layout without a leaf yet.
+    pub fn empty() -> Layout<T> {
+        Layout { root: None, focus: 0 }
+    }
+
+    /// A layout with leaves where they already are: `items` with their
+    /// places, which cuts from side to side must be able to part.
+    pub fn placed(items: Vec<(T, Rect)>) -> Layout<T> {
+        Layout { root: Node::placed(items), focus: 0 }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.root.is_none()
     }
@@ -244,6 +255,39 @@ fn beside(from: Rect, to: Rect, direction: Direction) -> Option<f32> {
 }
 
 impl<T> Node<T> {
+    fn placed(mut items: Vec<(T, Rect)>) -> Option<Node<T>> {
+        const EPS: f32 = 1e-4;
+        if items.len() < 2 {
+            return items.pop().map(|(item, _)| Node::Leaf(item));
+        }
+        let span = |axis: Axis, r: &Rect| match axis {
+            Axis::Horizontal => (r.x, r.x + r.w),
+            Axis::Vertical => (r.y, r.y + r.h),
+        };
+        for axis in [Axis::Horizontal, Axis::Vertical] {
+            let spans: Vec<(f32, f32)> = items.iter().map(|(_, r)| span(axis, r)).collect();
+            let start = spans.iter().map(|s| s.0).fold(f32::INFINITY, f32::min);
+            let end = spans.iter().map(|s| s.1).fold(f32::NEG_INFINITY, f32::max);
+            // The first place to cut that goes through no item.
+            let cut = spans.iter().map(|s| s.0).filter(|at| {
+                *at > start + EPS && spans.iter().all(|s| s.0 >= at - EPS || s.1 <= at + EPS)
+            });
+            let cut = cut.fold(f32::INFINITY, f32::min);
+            if cut.is_finite() {
+                let after = |(_, r): &(T, Rect)| span(axis, r).0 >= cut - EPS;
+                let (second, first): (Vec<_>, Vec<_>) = items.into_iter().partition(after);
+                let ratio = ((cut - start) / (end - start)).clamp(MIN_RATIO, MAX_RATIO);
+                let (first, second) = (Node::placed(first)?, Node::placed(second)?);
+                let (first, second) = (Box::new(first), Box::new(second));
+                return Some(Node::Split { axis, ratio, first, second });
+            }
+        }
+        // They overlap: side by side at least shows them all.
+        let last = items.pop().map(|(item, _)| Node::Leaf(item))?;
+        let (first, second) = (Box::new(Node::placed(items)?), Box::new(last));
+        Some(Node::Split { axis: Axis::Horizontal, ratio: 0.5, first, second })
+    }
+
     fn collect<'a>(&'a self, out: &mut Vec<&'a T>) {
         match self {
             Node::Leaf(item) => out.push(item),
@@ -453,6 +497,27 @@ mod tests {
         layout.split(Axis::Horizontal, 'b');
         layout.split(Axis::Vertical, 'c');
         layout
+    }
+
+    #[test]
+    fn leaves_are_placed_where_they_are() {
+        let rect = |x: f32, y: f32, w: f32, h: f32| Rect {
+            x: x * 1e3,
+            y: y * 1e3,
+            w: w * 1e3,
+            h: h * 1e3,
+        };
+        let (a, b) = (rect(0.0, 0.0, 0.5, 1.0), rect(0.51, 0.0, 0.49, 0.5));
+        let (c, d) = (rect(0.51, 0.51, 0.2, 0.49), rect(0.72, 0.51, 0.28, 0.49));
+        let layout = Layout::placed(vec![("a", a), ("b", b), ("c", c), ("d", d)]);
+        assert_eq!(layout.leaves(), [&"a", &"b", &"c", &"d"]);
+        for (got, want) in layout.rects(rect(0.0, 0.0, 1.0, 1.0)).iter().zip([a, b, c, d]) {
+            let near = |a: f32, b: f32| (a - b).abs() < 30.0;
+            let same = near(got.x, want.x) && near(got.y, want.y);
+            assert!(same && near(got.w, want.w) && near(got.h, want.h), "{got:?} {want:?}");
+        }
+        assert!(Layout::<u8>::placed(Vec::new()).is_empty());
+        assert_eq!(Layout::placed(vec![(1, a), (2, a), (3, a)]).len(), 3);
     }
 
     #[test]

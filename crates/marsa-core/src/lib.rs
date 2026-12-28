@@ -26,6 +26,7 @@ pub mod session;
 pub mod session_log;
 pub mod sftp;
 pub mod ssh_config;
+pub mod tmux;
 pub mod transport;
 pub mod tunnel;
 pub mod update;

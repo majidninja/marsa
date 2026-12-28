@@ -123,7 +123,7 @@ edit a remote file in your own editor.
 | **Built-in X server** | ❌ | ✅ | Not listed |
 | **Remote desktop (RDP, VNC)** | ❌ | ✅ | Not listed |
 | **Mosh** | ✅ in the next release | ✅ | Planned |
-| **tmux integration** | ❌ | Not listed | ✅ |
+| **tmux integration** | ✅ in the next release | Not listed | ✅ |
 
 <sub>Checked in December 2026 against MobaXterm 26.7
 ([features](https://mobaxterm.mobatek.net/features.html),

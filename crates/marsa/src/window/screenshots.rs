@@ -1986,3 +1986,132 @@ fn the_lock_screen() {
     settle(&mut harness);
     assert!(harness.query_by_label("Marsa is locked").is_some());
 }
+
+/// tmux's windows as tabs, with the machine's own tmux on a server of the
+/// test's (skipped without one): opened, divided, closed, detached, back.
+#[test]
+#[ignore = "draws the window on a GPU; run by scripts/screenshots.sh"]
+fn tmux_windows_as_tabs() {
+    let Some(dir) = std::env::var_os("MARSA_SCREENSHOTS").map(PathBuf::from) else { return };
+    if std::process::Command::new("tmux").arg("-V").output().is_err() {
+        eprintln!("skipped: no tmux here");
+        return;
+    }
+    std::fs::create_dir_all(&dir).expect("create the picture folder");
+    let sockets = dir.join(format!("tmux-{}", std::process::id()));
+    std::fs::create_dir_all(&sockets).expect("a folder for tmux's socket");
+    let tmux = |args: &[&str]| {
+        let mut command = std::process::Command::new("tmux");
+        let out = command.env("TMUX_TMPDIR", &sockets).args(args).output().expect("run tmux");
+        String::from_utf8_lossy(&out.stdout).trim().to_owned()
+    };
+    let runtime = tokio::runtime::Runtime::new().expect("start tokio");
+    let handle = runtime.handle().clone();
+    let mut harness = Harness::builder()
+        .with_size(SIZE)
+        .wgpu()
+        .build_eframe(|cc| App::create(cc, handle).expect("start the app"));
+    harness.state_mut().profiles_error = Some("not written by tests".into());
+    let ctx = harness.ctx.clone();
+    if harness.state().tabs.is_empty() {
+        harness.state_mut().run_command(&ctx, Command::NewTab);
+    }
+    let send = |harness: &mut Harness<'_, App>, text: &str| {
+        let app = harness.state_mut();
+        let term = app.tabs.current().and_then(|tab| tab.item.focused()).expect("a pane");
+        term.pane.send(text.as_bytes());
+    };
+    /// Draw until `done`, for 10 seconds.
+    fn until(harness: &mut Harness<'_, App>, what: &str, done: impl Fn(&App) -> bool) {
+        for _ in 0..200 {
+            harness.run_steps(2);
+            if done(harness.state()) {
+                harness.run_steps(4);
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let app = harness.state();
+        let term = app.tabs.current().and_then(|tab| tab.item.focused());
+        let screen = term.map(|term| term.pane.with_screen(|screen| screen.text()));
+        panic!("not in time: {what}; {} tabs; {screen:?}", app.tabs.len());
+    }
+    let text = |app: &App, pane: usize| {
+        let leaves = app.tabs.current().map(|tab| tab.item.leaves()).unwrap_or_default();
+        leaves.get(pane).map(|t| t.pane.with_screen(|s| s.text())).unwrap_or_default()
+    };
+    settle(&mut harness);
+    let line = format!("export TMUX_TMPDIR='{}' PS1='$ '; clear\r", sockets.display());
+    send(&mut harness, &line);
+    settle(&mut harness);
+
+    harness.state_mut().run_command(&ctx, Command::Tmux);
+    until(&mut harness, "tmux's window is a tab", |app| app.tabs.len() == 2);
+    assert_eq!(harness.state().tabs.active(), 1);
+    send(&mut harness, "PS1='% '; clear; seq 1 200; echo h\u{e9}llo-$((40+2))\r");
+    until(&mut harness, "the command ran", |app| text(app, 0).contains("h\u{e9}llo-42"));
+    // The shell in tmux has exactly the size of the pane here.
+    let size = &harness.state().tabs.current().unwrap().item.focused().unwrap().pane;
+    let size = size.with_screen(|screen| screen.size());
+    until(&mut harness, "tmux knows the size", |_| {
+        tmux(&["display-message", "-p", "#{pane_width}x#{pane_height}"])
+            == format!("{}x{}", size.0, size.1)
+    });
+
+    harness.state_mut().run_command(&ctx, Command::SplitSideBySide);
+    until(&mut harness, "a second pane", |app| app.tabs.current().unwrap().item.len() == 2);
+    harness.state_mut().run_command(&ctx, Command::SplitAboveBelow);
+    until(&mut harness, "a third pane", |app| app.tabs.current().unwrap().item.len() == 3);
+    assert_eq!(harness.state().tabs.current().unwrap().item.focus(), 2);
+    send(&mut harness, "PS1='% '; clear; echo third-$((1+2))\r");
+    until(&mut harness, "typing goes to the third", |app| text(app, 2).contains("third-3"));
+    assert!(!text(harness.state(), 0).contains("third"));
+    save(&mut harness, &dir, "40-tmux");
+    // The focus moves here, and tmux follows.
+    harness.state_mut().run_command(&ctx, Command::FocusLeft);
+    until(&mut harness, "tmux has the same focus", |_| {
+        tmux(&["display-message", "-p", "#{pane_index}"]) == "0"
+    });
+    assert_eq!(harness.state().tabs.current().unwrap().item.focus(), 0);
+
+    // From tmux's side: a window opened, named and closed elsewhere.
+    tmux(&["new-window", "-n", "logs"]);
+    until(&mut harness, "the new window is a tab", |app| app.tabs.len() == 3);
+    let named = |app: &App| app.tabs.iter().any(|tab| tab.name.as_deref() == Some("logs"));
+    assert!(named(harness.state()) && harness.state().tabs.active() == 2);
+    harness.state_mut().tmux_renamed(2, "a \"b\" c");
+    until(&mut harness, "the name went to tmux", |_| {
+        tmux(&["display-message", "-p", "#W"]) == "a \"b\" c"
+    });
+    // Closing asks first.
+    harness.state_mut().run_command(&ctx, Command::ClosePane);
+    settle(&mut harness);
+    save(&mut harness, &dir, "41-tmux-close");
+    assert_eq!(harness.state().tabs.len(), 3);
+    harness.get_by_label("End it").click();
+    until(&mut harness, "its tab closed", |app| app.tabs.len() == 2);
+
+    // Detached, all goes on; opened again, all is back with its text.
+    harness.state_mut().run_command(&ctx, Command::ClosePane);
+    settle(&mut harness);
+    harness.get_by_label("Detach").click();
+    until(&mut harness, "tmux's tabs are gone", |app| app.tabs.len() == 1);
+    assert_eq!(tmux(&["list-panes", "-F", "x"]).lines().count(), 3);
+    harness.state_mut().run_command(&ctx, Command::Tmux);
+    until(&mut harness, "three panes again", |app| {
+        app.tabs.len() == 2 && app.tabs.current().unwrap().item.len() == 3
+    });
+    until(&mut harness, "their text too", |app| {
+        text(app, 0).contains("h\u{e9}llo-42") && text(app, 2).contains("third-3")
+    });
+    let history = harness.state().tabs.current().unwrap().item.leaves()[0]
+        .pane
+        .with_screen(|s| s.history_len());
+    assert!(history > 100, "the history came along: {history}");
+    // The end of tmux is the end of its tabs, not of the shell.
+    tmux(&["kill-server"]);
+    until(&mut harness, "only the shell is left", |app| app.tabs.len() == 1);
+    send(&mut harness, "echo back-$((2+3))\r");
+    until(&mut harness, "the shell works", |app| text(app, 0).contains("back-5"));
+    let _ = std::fs::remove_dir_all(&sockets);
+}

@@ -5,6 +5,9 @@ All notable changes to Marsa are listed here. Versions follow
 
 ## Unreleased
 
+- tmux windows as tabs: "Open tmux windows as tabs" in the Terminal menu, or type
+  `tmux -CC`, here or on a server. tmux's windows and panes become tabs and panes of
+  Marsa with their scrollback, and follow changes made elsewhere.
 - Mosh: tick "Run the shell over Mosh" in an SSH session, or use `mosh user@host` in
   quick connect and `marsa mosh` on the command line. The shell stays through sleep, a
   new network and lost packets; files and tunnels keep using SSH. The server needs the
