@@ -13,7 +13,7 @@ Written in Rust, for Linux, Windows and macOS.
 [![License: GPL v3+](https://img.shields.io/badge/license-GPLv3%2B-138072)](LICENSE)
 ![Platforms](https://img.shields.io/badge/Linux%20%C2%B7%20Windows%20%C2%B7%20macOS-2b3a55)
 
-[**Download**](#download) · [**Post-quantum**](#post-quantum-ssh-ready-for-the-computers-of-tomorrow) · [**Features**](#features) · [**Manual**](docs/manual.md) · [**Changelog**](CHANGELOG.md)
+[**Download**](#download) · [**Post-quantum**](#post-quantum-ssh-ready-for-the-computers-of-tomorrow) · [**Compare**](#marsa-mobaxterm-and-windterm) · [**Features**](#features) · [**Manual**](docs/manual.md) · [**Changelog**](CHANGELOG.md)
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/images/home-light.png">
@@ -82,6 +82,58 @@ your own.
 
 The SFTP panel follows the shell's directory. Drag files in, queue transfers, or
 edit a remote file in your own editor.
+
+## What makes Marsa powerful
+
+- **Passwords at the prompt.** Miftah fills `sudo`, `su` and `ssh` passwords
+  inside a session, from your system's keychain.
+- **Back where you were.** After a dropped connection, Marsa reconnects and
+  becomes the same user again, with the passwords you saved.
+- **Files follow you from server to server.** Type `ssh db1` inside a session and
+  the SFTP panel opens the files of `db1` too.
+- **Post-quantum from end to end.** Key exchange, login keys, a badge that shows
+  it, and a switch that refuses servers without it.
+- **Tunnels that look after themselves.** Drawn as a picture, reconnecting on
+  their own, with no tab to keep open.
+- **A start page that works for you.** A radar of your servers, this computer's
+  load and listening ports, and the health of the Linux servers you have open.
+- **No limits and no paid edition.** Every feature, any number of sessions and
+  tunnels, at home and at work, with all of the source open.
+
+## Marsa, MobaXterm and WindTerm
+
+| | **Marsa** | **MobaXterm** | **WindTerm** |
+|---|---|---|---|
+| **Runs on** | Linux, Windows, macOS | Windows | Linux, Windows, macOS |
+| **Price** | Free | Free Home edition; Professional $69 per user | Free |
+| **Limits when free** | None | 12 sessions, 2 SSH tunnels, 4 macros | None |
+| **Source code** | All open, GPL-3.0+ | Closed | Partly open, Apache-2.0 |
+| **SSH, Telnet, serial, SFTP** | ✅ | ✅ | ✅ |
+| **Post-quantum key exchange** | ✅ ML-KEM, sntrup761 | ✅ ML-KEM | Not listed |
+| **Post-quantum login keys (ML-DSA)** | ✅ | Not listed | Not listed |
+| **Refuse servers that are not post-quantum** | ✅ | Not listed | Not listed |
+| **Fills `sudo` and `su` passwords at the prompt** | ✅ | Not listed | Not listed |
+| **SFTP on a server reached by typing `ssh` in a session** | ✅ | Not listed | Not listed |
+| **Saved passwords** | System keychain | Master password | Master password |
+| **SSH tunnels** | ✅ | ✅ | ✅ |
+| **Type into many sessions at once** | ✅ | ✅ | ✅ |
+| **Colours in plain output** | ✅ | ✅ | ✅ |
+| **Lock screen** | ✅ | Not listed | ✅ |
+| **X11 forwarding** | ✅ | ✅ | ✅ |
+| **Built-in X server** | ❌ | ✅ | Not listed |
+| **Remote desktop (RDP, VNC)** | ❌ | ✅ | Not listed |
+| **Mosh** | ❌ | ✅ | Planned |
+| **tmux integration** | ❌ | Not listed | ✅ |
+
+<sub>Checked in December 2026 against MobaXterm 26.7
+([features](https://mobaxterm.mobatek.net/features.html),
+[editions](https://mobaxterm.mobatek.net/download.html)) and WindTerm 2.7.0
+([README](https://github.com/kingToolbox/WindTerm),
+[releases](https://github.com/kingToolbox/WindTerm/releases),
+[guide](https://kingtoolbox.github.io/)). "Not listed" means we
+did not find it there, not that it is impossible. Something wrong or out of date?
+Please [open an issue](https://github.com/majidninja/marsa/issues). MobaXterm and
+WindTerm belong to their owners, who have no part in Marsa.</sub>
 
 ## Features
 
