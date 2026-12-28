@@ -434,6 +434,33 @@ fn screenshots() {
     settle(&mut harness);
     save(&mut harness, &dir, "08-palette");
     harness.state_mut().palette = None;
+    settle(&mut harness);
+    // The toolbar button opens it and closes it again; a press on the
+    // terminal closes it too, one on its own field does not.
+    let press = |harness: &mut Harness<'_, _>, pos: egui::Pos2| {
+        for pressed in [true, false] {
+            harness.event(egui::Event::PointerMoved(pos));
+            harness.event(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+            harness.step();
+        }
+        settle(harness);
+    };
+    let button = harness.state().palette_button.center();
+    press(&mut harness, button);
+    assert!(harness.state().palette.is_some(), "the button opens the palette");
+    press(&mut harness, button);
+    assert!(harness.state().palette.is_none(), "the button closes the palette");
+    press(&mut harness, button);
+    let middle = ctx.content_rect().center_top();
+    press(&mut harness, middle + egui::vec2(0.0, 60.0));
+    assert!(harness.state().palette.is_some(), "a press inside keeps the palette");
+    press(&mut harness, ctx.content_rect().center_bottom() - egui::vec2(0.0, 60.0));
+    assert!(harness.state().palette.is_none(), "a press on the terminal closes it");
 
     harness.state_mut().run_command(&ctx, Command::SplitSideBySide);
     settle(&mut harness);

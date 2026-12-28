@@ -178,6 +178,7 @@ impl App {
             import: None,
             imported: mpsc::channel(),
             palette: None,
+            palette_button: egui::Rect::NOTHING,
             broadcast: Broadcast::default(),
             saver,
             opened: mpsc::channel(),
@@ -501,6 +502,9 @@ struct App {
     imported: (mpsc::Sender<ImportResult>, mpsc::Receiver<ImportResult>),
     /// The command palette, while open (Ctrl+Shift+P; Cmd+P or Cmd+Shift+P on macOS).
     palette: Option<Palette>,
+    /// Where the toolbar's "All commands" button is: a press there is left
+    /// to the button, which closes the open palette itself.
+    palette_button: egui::Rect,
     /// Writes `profiles.toml` off the UI thread, newest list last.
     saver: tokio::sync::mpsc::UnboundedSender<ProfileFile>,
 }
@@ -2966,16 +2970,17 @@ impl App {
 
     /// The command palette: a field and the commands matching it; Up/Down
     /// move the highlight, Enter or a click runs one (returned, the palette
-    /// closed), Esc closes it.
+    /// closed), Esc or a press anywhere else closes it.
     fn palette_window(&mut self, ctx: &egui::Context) -> Option<Choice> {
         let snippets = self.snippets_of(self.tabs.active());
         let palette = self.palette.as_mut()?;
+        let just_opened = palette.focus;
         let pressed = |key| ctx.input(|i| i.key_pressed(key));
         let (up, down) = (pressed(egui::Key::ArrowUp), pressed(egui::Key::ArrowDown));
         let (enter, escape) = (pressed(egui::Key::Enter), pressed(egui::Key::Escape));
         let keymap = &self.keymap;
         let mut chosen = None;
-        egui::Window::new("Commands")
+        let window = egui::Window::new("Commands")
             .title_bar(false)
             .collapsible(false)
             .resizable(false)
@@ -3028,7 +3033,16 @@ impl App {
                     }
                 });
             });
-        if chosen.is_some() || escape {
+        let pressed_at = ctx.input(|i| match i.pointer.any_pressed() {
+            true => i.pointer.interact_pos(),
+            false => None,
+        });
+        let outside = !just_opened
+            && pressed_at.is_some_and(|at| {
+                let inside = window.is_some_and(|window| window.response.rect.contains(at));
+                !inside && !self.palette_button.contains(at)
+            });
+        if chosen.is_some() || escape || outside {
             self.palette = None;
         }
         chosen
@@ -4020,6 +4034,7 @@ impl App {
                         chosen = Some(command(Command::Appearance));
                     }
                     let all = ui.add(style::icon_button(icon::COMMAND, "All commands"));
+                    self.palette_button = all.rect;
                     if all.on_hover_text(tip(Action::Palette)).clicked() {
                         chosen = Some(Action::Palette);
                     }
@@ -4031,7 +4046,12 @@ impl App {
         }
         match chosen {
             Some(Action::Command(command)) => self.run_command(ctx, command),
-            Some(Action::Palette) => self.palette = Some(Palette::new()),
+            Some(Action::Palette) => {
+                self.palette = match self.palette.take() {
+                    Some(_) => None,
+                    None => Some(Palette::new()),
+                };
+            }
             Some(Action::ImportSessions) => {
                 if self.import.is_none() {
                     self.import = Some(ImportForm::new(Source::OpenSsh));

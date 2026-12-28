@@ -236,7 +236,8 @@ Broadcast input, Snippets, Transfer files, Send break).
 ### The command palette
 
 Ctrl+Shift+P (Cmd+Shift+P) lists every command; type a few letters to
-filter, Up/Down to choose, Enter to run, Esc to close. The commands:
+filter, Up/Down to choose, Enter to run. Esc, a click elsewhere in the window
+or "All commands" again closes it. The commands:
 
 | Command | What it does |
 |---------|--------------|

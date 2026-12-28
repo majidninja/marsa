@@ -3,6 +3,11 @@
 All notable changes to Marsa are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- "All commands" closes when you press its button again or click anywhere else, such
+  as the terminal; before, only running a command or Esc closed it.
+
 ## v0.3.0 (2026-12-28)
 
 - New start page: a radar of your servers (which answer, and how fast), what needs
