@@ -3,7 +3,7 @@
 All notable changes to Marsa are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## v0.3.0 (2026-12-28)
 
 - New start page: a radar of your servers (which answer, and how fast), what needs
   attention, this computer live with its IP addresses and the programs listening on

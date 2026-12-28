@@ -48,12 +48,6 @@ keys and customer data are worth waiting for. Marsa closes that door now:
 
 <img src="docs/images/post-quantum-session.png" alt="A session in Marsa with the Post-quantum badge in the status bar, and the details: key exchange mlkem768x25519-sha256, server key and login key ssh-mldsa44-ed25519">
 
-> [!NOTE]
-> The full set arrives in **v0.3.0**, the next release, and is being tested on the
-> [`post-quantum`](https://github.com/majidninja/marsa/tree/post-quantum) branch.
-> Today's download already uses the ML-KEM key exchange with servers that have it
-> (OpenSSH 9.9 and later).
-
 ## Highlights
 
 ### Miftah: passwords at the prompt
