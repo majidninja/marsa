@@ -3400,6 +3400,7 @@ dependencies = [
  "toml",
  "ureq",
  "winreg",
+ "zeroize",
 ]
 
 [[package]]

@@ -203,8 +203,10 @@ type RemoteForwards = Arc<std::sync::Mutex<HashMap<(String, u32), (String, Traff
 
 impl Client {
     /// `Ok` only for a key the user already trusts: one listed in
-    /// `known_hosts`, or one handed to us explicitly. A revoked key is
-    /// refused even then.
+    /// `known_hosts`, or, for a server not listed there at all, one handed
+    /// to us explicitly. A revoked key is refused even then, and so is a
+    /// key other than the one `known_hosts` has for the server: what this
+    /// computer knows is not overruled by what another one says.
     fn judge(&self, key: &PublicKey) -> Result<()> {
         let status = known_hosts::check(&self.known_hosts, &self.host, self.port, key);
         let explicit = self.trusted.iter().any(|trusted| trusted.key_data() == key.key_data());
@@ -212,8 +214,8 @@ impl Client {
         match status {
             HostKeyStatus::Revoked { line } => Err(Error::HostKeyRevoked { fingerprint, line }),
             HostKeyStatus::Trusted => Ok(()),
-            _ if explicit => Ok(()),
             HostKeyStatus::Changed { line } => Err(Error::HostKeyChanged { fingerprint, line }),
+            HostKeyStatus::Unknown if explicit => Ok(()),
             HostKeyStatus::Unknown => {
                 Err(Error::HostKeyUnknown { fingerprint, key: Box::new(key.clone()) })
             }
@@ -398,6 +400,26 @@ async fn agent_auth(
     _security: &security::Shared,
 ) -> Result<bool> {
     Err(agent_error("SSH agents are not supported on this platform"))
+}
+
+/// What is wrong with who may read the private key file at `path`, if
+/// anything: a line to warn with (OpenSSH refuses such a key; Marsa says
+/// so and goes on). Unix only.
+pub fn key_file_warning(path: &std::path::Path) -> Option<String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(path).ok()?.permissions().mode() & 0o777;
+        if mode & 0o077 != 0 {
+            return Some(format!(
+                "warning: the key file {} can be read by other users of this computer (mode \
+                 {mode:o}); chmod 600 keeps it yours",
+                path.display()
+            ));
+        }
+    }
+    let _ = path;
+    None
 }
 
 /// Read a private key file, decrypting it with `passphrase` if it is encrypted.
@@ -728,13 +750,27 @@ async fn scp_download(
         _ => local.to_path_buf(),
     };
     let mut stream = exec(handle, &format!("scp -f {}", shell_quote(remote))).await?;
-    let mut file = tokio::fs::File::create(&target).await?;
+    // Into a file beside the target that takes its place once it is whole:
+    // a download that fails leaves the file that was there as it was.
+    let mut part = target.clone().into_os_string();
+    part.push(format!(".part-{}", std::process::id()));
+    let part = std::path::PathBuf::from(part);
+    let _ = tokio::fs::remove_file(&part).await;
+    let mut file = tokio::fs::OpenOptions::new().write(true).create_new(true).open(&part).await?;
     let result = scp::download(&mut stream, &mut file, progress).await;
+    let result = match result {
+        Ok(_) => file.sync_all().await.map_err(Error::from),
+        Err(e) => Err(e),
+    };
     drop(file);
+    let result = match result {
+        Ok(()) => tokio::fs::rename(&part, &target).await.map_err(Error::from),
+        Err(e) => Err(e),
+    };
     match result {
-        Ok(_) => Ok(target),
+        Ok(()) => Ok(target),
         Err(e) => {
-            let _ = tokio::fs::remove_file(&target).await;
+            let _ = tokio::fs::remove_file(&part).await;
             Err(e)
         }
     }
@@ -1975,6 +2011,14 @@ mod tests {
         let (other_port, other_key) = start_server().await;
         known_hosts::add(&path, "127.0.0.1", other_port, &key).unwrap();
         let error = connect(with_file(other_port, &other_key)).await.unwrap_err();
+        assert!(matches!(error, Error::HostKeyChanged { line: 2, .. }), "{error:?}");
+        // Also when someone else vouches for the new key (the server `ssh`
+        // was typed on says it knows it): what this computer knows stands.
+        let vouched = SshOptions {
+            trusted_host_keys: vec![other_key.clone()],
+            ..with_file(other_port, &other_key)
+        };
+        let error = connect(vouched).await.unwrap_err();
         let _ = std::fs::remove_file(&path);
         assert!(matches!(error, Error::HostKeyChanged { line: 2, .. }), "{error:?}");
     }

@@ -77,6 +77,8 @@ async fn way<'a, A: Ask + Sync + ?Sized>(
 
 fn saved(profile: Option<&str>, otherwise: String) -> Saved {
     let store: Arc<dyn SecretStore> = Arc::new(KeychainStore::new());
+    // A profile is never given the secret of something that is not one.
+    let profile = profile.filter(|name| !marsa_core::secrets::is_reserved(name));
     Saved::new(store, profile.map_or(otherwise, str::to_owned))
 }
 

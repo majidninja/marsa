@@ -113,6 +113,9 @@ Usage:
   marsa export --with-secrets <file>  ... and their passwords saved in the keychain
   marsa import <file>               add what a marsa export holds (names already
                                     there are kept, and so are their passwords)
+  marsa import --own <file>         ... and, as the file is your own, also what
+                                    runs by itself: commands of local shells,
+                                    login steps, X11 forwarding
   marsa --version
 
 Options for sessions:
@@ -205,7 +208,10 @@ async fn run_command(args: &[String]) -> ExitCode {
         ["connect", name] => run_profile(name).await,
         ["export", file] => cli_bundle::export(file, false),
         ["export", "--with-secrets", file] => cli_bundle::export(file, true),
-        ["import", file] if import::Source::parse(file).is_none() => cli_bundle::import(file),
+        ["import", "--own", file] => cli_bundle::import(file, true),
+        ["import", file] if import::Source::parse(file).is_none() => {
+            cli_bundle::import(file, false)
+        }
         ["import", kind] => import(kind, None),
         ["import", kind, file] => import(kind, Some(file)),
         ["telnet", host] => run_telnet(host, 23, None).await,

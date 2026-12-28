@@ -23,13 +23,35 @@ pub(crate) fn matches_any_exact<'a>(patterns: impl Iterator<Item = &'a str>, nam
 }
 
 /// `*` matches any run of characters, `?` exactly one.
+///
+/// One pass with a single place to go back to (the last `*`): a pattern of
+/// many stars, as a file from someone else may hold, costs no more than
+/// pattern times text.
 pub(crate) fn wildcard_match(pattern: &[u8], text: &[u8]) -> bool {
-    match (pattern.split_first(), text.split_first()) {
-        (None, _) => text.is_empty(),
-        (Some((b'*', rest)), _) => (0..=text.len()).any(|at| wildcard_match(rest, &text[at..])),
-        (Some((p, rest)), Some((t, tail))) => (*p == b'?' || p == t) && wildcard_match(rest, tail),
-        (Some(_), None) => false,
+    let (mut p, mut t) = (0, 0);
+    // The last `*` seen, and the text position tried for what follows it.
+    let mut star: Option<(usize, usize)> = None;
+    while t < text.len() {
+        match pattern.get(p) {
+            Some(b'*') => {
+                star = Some((p, t));
+                p += 1;
+            }
+            Some(&c) if c == b'?' || c == text[t] => {
+                p += 1;
+                t += 1;
+            }
+            _ => match star {
+                Some((at, tried)) => {
+                    star = Some((at, tried + 1));
+                    p = at + 1;
+                    t = tried + 1;
+                }
+                None => return false,
+            },
+        }
     }
+    pattern[p..].iter().all(|&c| c == b'*')
 }
 
 #[cfg(test)]

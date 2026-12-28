@@ -34,13 +34,13 @@ impl Job {
     }
 }
 
-/// Where files a far-side `sz` sends by itself are saved: the user's
-/// download folder, else the current folder.
-pub fn download_folder() -> PathBuf {
-    let downloads = directories::UserDirs::new()
-        .and_then(|dirs| dirs.download_dir().map(PathBuf::from))
-        .filter(|dir| dir.is_dir());
-    downloads.or_else(|| std::env::current_dir().ok()).unwrap_or_else(|| PathBuf::from("."))
+/// Where received files are offered to be saved: the user's download
+/// folder, else their home folder. Never the folder Marsa happened to be
+/// started in.
+pub fn download_folder() -> Option<PathBuf> {
+    let dirs = directories::UserDirs::new()?;
+    let downloads = dirs.download_dir().filter(|dir| dir.is_dir());
+    Some(downloads.unwrap_or(dirs.home_dir()).to_path_buf())
 }
 
 /// Run `job` over `stream`. `progress` gets a line to show as it goes.

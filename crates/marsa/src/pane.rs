@@ -4,7 +4,7 @@
 //! session, interpreting its output and delivering input all happen on the
 //! runtime's threads.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -165,12 +165,32 @@ pub struct Expect {
     /// Where an `Answer::Password` comes from: the store and the profile's name. `None`: the
     /// step is skipped with a note.
     pub password: Option<(Arc<dyn SecretStore>, String)>,
+    /// When the session started or the last step was answered.
+    waiting_since: std::time::Instant,
 }
 
+/// How long a login step waits for its text. A step that was not needed
+/// (the server asked for no password) must not answer the same words much
+/// later, in the output of some command.
+const LOGIN_STEP_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
 impl Expect {
+    pub fn new(script: Script, password: Option<(Arc<dyn SecretStore>, String)>) -> Expect {
+        Expect { script, password, waiting_since: std::time::Instant::now() }
+    }
+
     /// Look at session output; send the answers due to `input`.
     async fn feed(&mut self, data: &[u8], shared: &Shared, input: &UnboundedSender<Input>) {
-        for answer in self.script.feed(data) {
+        if self.waiting_since.elapsed() > LOGIN_STEP_WAIT {
+            self.script.stop();
+            shared.note("The login steps left were not asked for in time, and are off");
+            return;
+        }
+        let answers = self.script.feed(data);
+        if !answers.is_empty() {
+            self.waiting_since = std::time::Instant::now();
+        }
+        for answer in answers {
             let bytes = match answer {
                 Answer::Bytes(bytes) => bytes,
                 Answer::Password => match self.saved_password().await {
@@ -608,10 +628,12 @@ fn write_log(
     format: LogFormat,
     from_pane: Receiver<(Vec<u8>, SystemTime)>,
 ) -> std::io::Result<()> {
+    // What was on the screen is the person's own: passwords shown by
+    // mistake, configuration, data.
     if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
+        marsa_core::private::create_dir_all(dir)?;
     }
-    let file: File = OpenOptions::new().create(true).append(true).open(path)?;
+    let file: File = marsa_core::private::append(path)?;
     let mut log = SessionLog::new(BufWriter::new(file), format);
     while let Ok((data, time)) = from_pane.recv() {
         log.write(&data, time)?;
@@ -739,6 +761,7 @@ async fn show(
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::time::Duration;
 
     use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
@@ -808,8 +831,7 @@ mod tests {
         store.set("router", SecretKind::Password, Secret::new("s3")).unwrap();
         let store: Arc<dyn SecretStore> = Arc::new(store);
         let password = Some((store, "router".to_owned()));
-        let (_pane, mut far, _wakes) =
-            pane_expecting(Some(Expect { script: login_script(), password }));
+        let (_pane, mut far, _wakes) = pane_expecting(Some(Expect::new(login_script(), password)));
         far.write_all(b"router login: ").await.unwrap();
         assert_eq!(read(&mut far, 4).await, b"ada\r");
         far.write_all(b"\r\nPass").await.unwrap();
@@ -840,7 +862,7 @@ mod tests {
 
     #[tokio::test]
     async fn expect_skips_a_password_it_does_not_have() {
-        let expect = Expect { script: login_script(), password: None };
+        let expect = Expect::new(login_script(), None);
         let (pane, mut far, _wakes) = pane_expecting(Some(expect));
         far.write_all(b"login: ").await.unwrap();
         assert_eq!(read(&mut far, 4).await, b"ada\r");

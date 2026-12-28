@@ -107,6 +107,9 @@ pub fn known_types(text: &str, host: &str, port: u16) -> Vec<Algorithm> {
 /// Append `key` for the host to the file at `path`, creating the file and its
 /// directory if needed. Call this only after the user has accepted the key.
 pub fn add(path: &Path, host: &str, port: u16, key: &PublicKey) -> Result<()> {
+    if !is_host(host) {
+        return Err(Error::Ssh(format!("not the name of one server: {host:?}")));
+    }
     let key = key.to_openssh().map_err(|e| Error::Ssh(e.to_string()))?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -117,6 +120,15 @@ pub fn add(path: &Path, host: &str, port: u16, key: &PublicKey) -> Result<()> {
     let mut file = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
     file.write_all(entry.as_bytes())?;
     Ok(())
+}
+
+/// Whether `host` names one server: a host name or an address, with nothing
+/// that means more in a `known_hosts` line (a space starts the key, a comma
+/// the next name, `*` and `?` stand for any server, `!` and `|` mark other
+/// kinds of entry). The name can come from another computer's answer.
+pub fn is_host(host: &str) -> bool {
+    let fine = |c: char| c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ':' | '%');
+    !host.is_empty() && host.len() <= 255 && host.chars().all(fine)
 }
 
 /// The name a host is filed under: `host`, or `[host]:port` off port 22.
@@ -162,6 +174,26 @@ mod tests {
 
     fn line(hosts: &str, key: &PublicKey) -> String {
         format!("{hosts} {}\n", key.to_openssh().unwrap())
+    }
+
+    /// A name from another computer's answer must not become a line that
+    /// trusts the key for other servers, or for all of them.
+    #[test]
+    fn only_the_name_of_one_server_is_recorded() {
+        let path = std::env::temp_dir().join(format!("marsa-kh-names-{}", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let key = ed25519();
+        for host in ["bank.example,*", "*", "a b", "a\nb.example", "!x", "|1|a|b", "", "a?"] {
+            assert!(add(&path, host, 22, &key).is_err(), "{host:?}");
+        }
+        assert!(!path.exists(), "nothing was written");
+        for host in ["db1", "db-1.example.org", "10.0.0.5", "fe80::1%eth0", "bücher.example"] {
+            add(&path, host, 2222, &key).unwrap();
+            let text = read(&path).unwrap();
+            assert_eq!(check(&text, host, 2222, &key), HostKeyStatus::Trusted, "{host}");
+        }
+        assert_eq!(check(&read(&path).unwrap(), "other", 2222, &key), HostKeyStatus::Unknown);
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

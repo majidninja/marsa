@@ -287,6 +287,10 @@ impl Form {
         if name.is_empty() {
             return Err(general("The name is empty".into()));
         }
+        if marsa_core::secrets::is_reserved(name) {
+            let why = "A name cannot start with \"miftah:\" or hold \"://\"";
+            return Err(general(why.into()));
+        }
         let taken = others.iter().any(|p| p.name == name && Some(&p.name) != self.editing.as_ref());
         if taken {
             return Err(general(format!("There is already a profile called \"{name}\"")));

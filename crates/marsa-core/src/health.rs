@@ -117,9 +117,9 @@ impl Vitals {
 fn ticks(line: &str) -> Option<(u64, u64)> {
     let numbers = line.strip_prefix("cpu")?.split_whitespace().take(8);
     let numbers: Vec<u64> = numbers.map_while(|n| n.parse().ok()).collect();
-    let all: u64 = numbers.iter().sum();
-    let idle = numbers.get(3)? + numbers.get(4).unwrap_or(&0);
-    Some((all - idle, all))
+    let all: u64 = numbers.iter().fold(0, |all, &n| all.saturating_add(n));
+    let idle = numbers.get(3)?.saturating_add(*numbers.get(4).unwrap_or(&0));
+    Some((all.saturating_sub(idle), all))
 }
 
 fn memory_used(text: &str) -> Option<f32> {

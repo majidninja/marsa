@@ -49,22 +49,26 @@ fn in_address(c: char) -> bool {
 /// `end` moved back over trailing punctuation and closing brackets that
 /// have no opening one inside the address.
 fn trim(text: &[char], start: usize, mut end: usize) -> usize {
+    // Counted once and kept up to date: a line of nothing but brackets is
+    // otherwise counted again for each of them.
+    let count = |wanted: char| text[start..end].iter().filter(|&&c| c == wanted).count();
+    let mut round = (count('('), count(')'));
+    let mut square = (count('['), count(']'));
     while end > start {
         let last = text[end - 1];
-        let unmatched = |open: char| {
-            let address = &text[start..end];
-            let opens = address.iter().filter(|&&c| c == open).count();
-            let closes = address.iter().filter(|&&c| c == last).count();
-            closes > opens
-        };
         let drop = match last {
             '.' | ',' | ';' | ':' | '!' | '?' => true,
-            ')' => unmatched('('),
-            ']' => unmatched('['),
+            ')' => round.1 > round.0,
+            ']' => square.1 > square.0,
             _ => false,
         };
         if !drop {
             break;
+        }
+        match last {
+            ')' => round.1 -= 1,
+            ']' => square.1 -= 1,
+            _ => {}
         }
         end -= 1;
     }

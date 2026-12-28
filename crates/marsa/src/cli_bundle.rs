@@ -42,8 +42,15 @@ fn summary(added: Absorbed, path: &Path) -> String {
         n => format!(", {n} tunnels"),
     };
     let appearance = if added.appearance { ", and the appearance" } else { "" };
+    let left_out = match added.left_out {
+        0 => String::new(),
+        n => format!(
+            "; {n} things that run by themselves (commands of local shells, login steps, X11 \
+             forwarding) were not taken: `marsa import --own` takes them from a file of your own"
+        ),
+    };
     format!(
-        "added to {}: {} profiles, {} snippets, {} highlight rules{tunnels}{appearance} (names already there are kept)",
+        "added to {}: {} profiles, {} snippets, {} highlight rules{tunnels}{appearance} (names already there are kept){left_out}",
         path.display(),
         added.profiles,
         added.snippets,
@@ -119,11 +126,8 @@ pub fn export(file: &str, with_secrets: bool) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let written = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(file)
-        .and_then(|mut out| out.write_all(&sealed));
+    let written =
+        marsa_core::private::create_new(Path::new(file)).and_then(|mut out| out.write_all(&sealed));
     if let Err(e) = written {
         eprintln!("marsa: {file}: {e}");
         return ExitCode::FAILURE;
@@ -133,7 +137,7 @@ pub fn export(file: &str, with_secrets: bool) -> ExitCode {
 }
 
 /// `marsa import <file>` for a file made by `marsa export`.
-pub fn import(file: &str) -> ExitCode {
+pub fn import(file: &str, own: bool) -> ExitCode {
     let sealed = match std::fs::read(file) {
         Ok(sealed) => sealed,
         Err(e) => {
@@ -168,7 +172,7 @@ pub fn import(file: &str) -> ExitCode {
         }
     };
     let names = new_names(&profiles, &found.file);
-    let added = profiles.absorb(found.file);
+    let added = profiles.absorb(found.file, own);
     if added.any()
         && let Err(e) = profiles.save(&path)
     {
@@ -240,8 +244,14 @@ mod tests {
 
     #[test]
     fn summary_names_what_was_added() {
-        let added =
-            Absorbed { profiles: 2, snippets: 1, highlights: 0, tunnels: 3, appearance: true };
+        let added = Absorbed {
+            profiles: 2,
+            snippets: 1,
+            highlights: 0,
+            tunnels: 3,
+            appearance: true,
+            left_out: 0,
+        };
         let line = summary(added, Path::new("p.toml"));
         assert_eq!(
             line,

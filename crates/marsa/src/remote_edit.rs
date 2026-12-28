@@ -56,16 +56,55 @@ impl Watch {
 
 /// A new folder under `base` for the local copy of `remote`, keeping its
 /// file name (so the editor knows the kind of file): `base/edit-<process>-<n>/<name>`.
-/// `None` if `remote` has no usable file name.
+/// `None` if `remote` has no file name.
+///
+/// The server chose the name and the desktop decides by it what to do with
+/// the copy, so it is made one plain file name, and one the desktop would
+/// run (a script, a shortcut) gets `.txt` after it: the copy is to be
+/// edited, never started.
 pub fn local_copy(base: &Path, remote: &str) -> Option<PathBuf> {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let name = remote.trim_end_matches('/').rsplit('/').next()?;
-    if name.is_empty() || name == "." || name == ".." || name.contains('\\') {
+    if name.is_empty() || name == "." || name == ".." {
         return None;
+    }
+    let mut name = marsa_core::local_name::plain(name);
+    if crate::link_open::is_program(&name) {
+        name.push_str(".txt");
     }
     let number = NEXT.fetch_add(1, Ordering::Relaxed);
     let folder = format!("edit-{}-{number}", std::process::id());
     Some(base.join(folder).join(name))
+}
+
+/// The folder the copies are kept under while they are edited: in the
+/// user's own cache folder, for them alone. Not the system's temporary
+/// folder, where another user of this computer could wait for the copies,
+/// read them, or put something else in their place before the upload.
+pub fn folder() -> Option<PathBuf> {
+    let base = directories::BaseDirs::new()?.cache_dir().join("marsa").join("edit");
+    private_folder(&base).ok()?;
+    Some(base)
+}
+
+/// Make `folder` (and those above it), `folder` itself for its owner alone.
+fn private_folder(folder: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(folder)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+/// Removes the folder of a copy when the edit ends, however it ends.
+struct Tidy(PathBuf);
+
+impl Drop for Tidy {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 /// How often the local copy is looked at.
@@ -117,6 +156,7 @@ pub async fn run(
     let Some(local) = local_copy(base, remote) else {
         return report(Edit::Failed(format!("{remote} has no file name")));
     };
+    let _tidy = local.parent().map(|folder| Tidy(folder.to_path_buf()));
     let stamp = match download(files, remote, &local).await {
         Ok(stamp) => stamp,
         Err(e) => return report(Edit::Failed(e)),
@@ -146,7 +186,12 @@ pub async fn run(
 /// Download into `local` (making its folder) and stamp the copy.
 async fn download(files: &impl Remote, remote: &str, local: &Path) -> Result<Stamp, String> {
     if let Some(folder) = local.parent() {
-        tokio::fs::create_dir_all(folder).await.map_err(|e| e.to_string())?;
+        if let Some(base) = folder.parent() {
+            tokio::fs::create_dir_all(base).await.map_err(|e| e.to_string())?;
+        }
+        // New and for this user alone: nobody was there first.
+        tokio::fs::create_dir(folder).await.map_err(|e| e.to_string())?;
+        private_folder(folder).map_err(|e| e.to_string())?;
     }
     files.download(remote, local).await?;
     let meta = tokio::fs::metadata(local).await.map_err(|e| e.to_string())?;
@@ -167,12 +212,10 @@ fn opener(path: &Path) -> std::process::Command {
 
 #[cfg(windows)]
 fn opener(path: &Path) -> std::process::Command {
-    use std::os::windows::process::CommandExt;
-    // Without this flag (CREATE_NO_WINDOW) cmd shows a terminal for a moment.
-    const NO_WINDOW: u32 = 0x0800_0000;
-    // `start` is built into cmd; its first quoted argument is a window title.
-    let mut command = std::process::Command::new("cmd");
-    command.args(["/C", "start", ""]).arg(path).creation_flags(NO_WINDOW);
+    // Not `cmd /C start`: cmd would run what follows an `&` in the name,
+    // and the server chose the name.
+    let mut command = std::process::Command::new("rundll32");
+    command.arg("url.dll,FileProtocolHandler").arg(path);
     command
 }
 
@@ -269,8 +312,19 @@ mod tests {
         assert_eq!(first.file_name().unwrap(), "nginx.conf");
         assert_ne!(first.parent(), second.parent());
         assert!(first.starts_with(base));
-        for bad in ["/", "", "/srv/..", r"a\..\b"] {
+        for bad in ["/", "", "/srv/.."] {
             assert_eq!(local_copy(base, bad), None, "{bad:?}");
+        }
+        // What the desktop would run is opened as text.
+        for (remote, name) in [
+            ("/srv/deploy.sh", "deploy.sh.txt"),
+            ("/srv/a&calc&.bat", "a&calc&.bat.txt"),
+            ("/home/me/x.desktop", "x.desktop.txt"),
+            ("/home/me/notes.md", "notes.md"),
+        ] {
+            let copy = local_copy(base, remote).unwrap();
+            assert_eq!(copy.file_name().unwrap(), name);
+            assert_eq!(copy.parent().unwrap().parent(), Some(base));
         }
     }
 }

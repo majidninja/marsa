@@ -98,12 +98,15 @@ impl Sftp {
     }
 
     /// The entries of directory `dir`, directories first, then by name;
-    /// without `.` and `..`.
+    /// without `.` and `..`, and without names no file can have (empty, or
+    /// with a `/` or NUL in them): a server that lists those is after files
+    /// outside the folder a download goes to.
     pub async fn list(&self, dir: &str) -> Result<Vec<Entry>> {
         let entries = self.session.read_dir(dir).await.map_err(sftp_error)?;
         let mut entries: Vec<Entry> = entries
             .map(|entry| Entry::new(entry.file_name(), &entry.metadata()))
             .filter(|entry| entry.name != "." && entry.name != "..")
+            .filter(|entry| !entry.name.is_empty() && !entry.name.contains(['/', '\0']))
             .collect();
         entries.sort_by(|a, b| {
             let dir = |entry: &Entry| entry.kind != EntryKind::Dir;

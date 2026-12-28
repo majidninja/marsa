@@ -341,7 +341,8 @@ pub fn mobaxterm(text: &str) -> Vec<Profile> {
 /// already taken. Returns how many were added.
 pub fn merge(profiles: &mut Vec<Profile>, imported: Vec<Profile>) -> usize {
     let before = profiles.len();
-    for profile in imported {
+    for mut profile in imported {
+        profile.name = crate::secrets::profile_name(std::mem::take(&mut profile.name));
         if !profiles.iter().any(|p| p.name == profile.name) {
             profiles.push(profile);
         }

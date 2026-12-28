@@ -24,6 +24,10 @@ Each release on the project's GitHub page has these files:
 | `marsa-macos-universal.tar.gz` | macOS command line: unpack and run `marsa/marsa` |
 | `SHA256SUMS` | Checksums of the files above (`sha256sum -c SHA256SUMS`) |
 
+Each file also has a signed statement that it was built by the project's own
+workflow from the tagged commit. With GitHub's `gh` installed, check a download
+with `gh attestation verify <file> --repo majidninja/marsa`.
+
 The Linux files need glibc 2.35 or later: Ubuntu 22.04, Debian 12, RHEL 10 or
 newer.
 
@@ -68,7 +72,8 @@ session in the terminal you started it from:
 | `marsa import putty [file.reg]` | Adds PuTTY sessions from a registry export (Windows: from the registry when no file is given) |
 | `marsa import mobaxterm <file>` | Adds the sessions of a MobaXterm `.mxtsessions` export |
 | `marsa export [--with-secrets] <file>` | Writes profiles, snippets, highlight rules and appearance to `file`, encrypted with a passphrase you type twice; `--with-secrets` adds the passwords saved in the keychain |
-| `marsa import <file>` | Adds what a Marsa export holds; names already there are kept |
+| `marsa import <file>` | Adds what a Marsa export holds; names already there are kept. Nothing that runs by itself is taken (commands of local shells, login steps, X11 forwarding, settings other than the looks) |
+| `marsa import --own <file>` | The same for a file you made yourself: it is taken whole |
 | `marsa --version` | Prints the version |
 
 Options for `ssh`:
@@ -230,7 +235,10 @@ tmux with `set -g set-clipboard on`, neovim's `clipboard=unnamedplus` over
 SSH, `vim` with an OSC 52 plugin). Reading it is refused unless Settings ▸
 Mouse ▸ "Programs may read the clipboard" is ticked (`osc52_read = true` in
 `[appearance]`); then each request asks, naming the tab: Allow once or Deny
-(Escape). Tabs: "+" opens one, "x" or a middle click closes it, a double click
+(Escape). To keep programs from copying as well, tick "Programs may not put
+text on the clipboard" there (`osc52_no_write = true`). Nothing is copied while
+the window is locked, and when a tab you are not looking at copies, the status
+bar names it. Tabs: "+" opens one, "x" or a middle click closes it, a double click
 renames it, drag to reorder, right-click for a menu (Duplicate, Browse files,
 Broadcast input, Snippets, Transfer files, Send break).
 
@@ -274,7 +282,7 @@ or "All commands" again closes it. The commands:
 | Send files (YMODEM) | Sends files with YMODEM |
 | Receive files (YMODEM) | Receives files with YMODEM |
 | Send files (ZMODEM) | Sends files with ZMODEM |
-| Receive files (ZMODEM) | Receives files with ZMODEM (also starts by itself on `sz`) |
+| Receive files (ZMODEM) | Receives files with ZMODEM (also opens by itself on `sz`) |
 | Broadcast input to all panes of this tab | Typing goes to every pane of the tab |
 | Broadcast input to all tabs | Typing goes to every pane |
 | Broadcast input: add or remove this pane | Picks panes, in any tab, that share typing |
@@ -297,7 +305,7 @@ or "All commands" again closes it. The commands:
 | Send break (serial, Telnet) | Sends a break signal |
 | Open tmux windows as tabs | Starts tmux in the focused session, its windows as tabs of Marsa |
 | Export profiles to an encrypted file | Like `marsa export`, from the window |
-| Import profiles from an encrypted export | Like `marsa import <file>`, from the window |
+| Import profiles from an encrypted export | Like `marsa import <file>`, from the window; tick "I made this file myself" for `--own` |
 | Check for a newer release at start on/off | Opt-in check of the project's latest release (nothing is downloaded) |
 
 Snippets also appear, as "Send snippet: <name>".
@@ -472,6 +480,10 @@ programs on the server open on this computer. That needs an X server here:
 - **Windows**: install [VcXsrv](https://github.com/marchaesen/vcxsrv) (or Xming).
 - **macOS**: install [XQuartz](https://www.xquartz.org).
 
+Forward X11 only from servers you trust. A program shown on your screen this way has
+the rights of any program on it, as with `ssh -Y`: it can read what you type into
+other windows and look at them.
+
 Marsa uses `DISPLAY` when it is set, else the X server that runs already, else it
 starts the one installed. It stays open when Marsa closes. A server that Marsa started
 lets in only programs that know its key, kept in `x-server-0.auth` beside `profiles.toml`.
@@ -541,6 +553,17 @@ follows is the new user's, whatever language the server answers in.
 The host comes from a shell prompt of the usual `user@host` form
 (`alice@db-prod:~$`, `[root@db ~]#`); without one, the session's host.
 
+**A password is given only where you used it before.** Everything Marsa reads
+at a prompt (the prompt, the name in it, the shell prompt, the command) is text
+the server printed, and a server could print another server's prompt to be
+given that server's password. So each saved password remembers the sessions it
+was used in, by the user and host the session logs in to. In those, Enter fills
+it. In any other session the label reads `not used in this session before ·
+Shift+Enter allows it here`: press Shift+Enter if you did ask for it, then
+Enter. A password filled in a session passes through the server that session
+leads to, so allow it only where you would type it yourself. Passwords saved
+before this rule (version 0.4.0 and earlier) ask once in each session.
+
 You never set passwords up in advance. When you type a password yourself at
 such a prompt and it works, Marsa asks under the cursor whether to save it
 (**Save** / **Not now**). When a saved password is refused (`Authentication
@@ -548,18 +571,21 @@ failure`, `Sorry, try again`), it offers to forget it. Esc, or running two
 more commands, puts the question away.
 
 Passwords are kept in the operating system's keychain as `miftah:user@host`,
-never in `profiles.toml`. A filled password goes to the focused pane only:
-never to the other panes of a broadcast and never into a recorded macro. The
+never in `profiles.toml` (the sessions a password was used in are beside it,
+as `miftah-places:user@host`). A password, filled or typed by you at a prompt
+Miftah recognised, goes to the focused pane only: never to the other panes of
+a broadcast and never into a recorded macro. The
 prompt does not echo it, so it reaches neither the screen nor a session log.
 The label never shows in full-screen programs (vim, less) or while you are
 scrolled back.
 
-Miftah checks that a prompt really hides what is typed before it sends a
-password: it types the first character alone and waits a moment. If that
-character shows on screen, the prompt was not a real password prompt: Marsa
-erases the character, sends nothing more, offers nothing more at that
-prompt, and tells you so. A prompt that shows `*` for each character is
-fine.
+Miftah checks that a prompt really hides what is typed before it sends the
+rest of a password: it types the first character alone and waits a moment. If
+that character shows on screen, the prompt was not a real password prompt:
+Marsa erases the character, sends nothing more, offers nothing more at that
+prompt, and tells you so. That one character was sent and shown, so change
+the password if you do not trust what you saw. A prompt that shows `*` for
+each character is fine.
 
 Marsa also follows who you become in a pane. Each time the shell prompt's
 `user@host` changes (after `su`, `sudo -i`, `ssh`, or any other command), the
@@ -572,7 +598,12 @@ itself: at the login prompt it types the first step's command (`sudo -i`,
 same echo check), and goes on until you are back where you were, even in a
 pane you are not looking at. It stops, and says why, at the first step that
 has no saved password, whose password is refused, or whose prompt does not
-come within 20 seconds.
+come within 20 seconds. On the way it fills only the password its step asks
+for, and only one used in this session before. It types a command again only
+if it does nothing but switch (`su`, `sudo` or `ssh` with plain words), or if
+you typed it here letter by letter: a command brought back from the shell's
+history, or one with `;`, `|` or `&&` in it that was not typed here, stops the
+walk at that step.
 
 Miftah also changes passwords for you. Run `passwd` (or `passwd postgres`,
 `sudo passwd`) and, when the current password is saved, the label at
@@ -581,7 +612,9 @@ Marsa fills the current password, makes a new one (20 letters, digits and
 `-_.,+=`, from the system's random source), types it at `New password:` and
 again at `Retype new password:`, and saves it only once `passwd` says it was
 updated. If `passwd` refuses it (`BAD PASSWORD`, `do not match`), the saved
-password stays as it was. Where no current password is asked (root setting
+password stays as it was. The password saved before is kept until a login
+with the new one worked: if the new one is refused instead, Marsa offers to
+**Put it back**. Where no current password is asked (root setting
 another user's), the label at `New password:` offers to set a generated one.
 
 If Miftah does not react to a prompt, start Marsa from a terminal with
@@ -682,7 +715,11 @@ tab's menu or the palette opens it again. To open it only when asked, choose
   for Upload, New folder and Refresh.
 - **Edit**: double-click a file (or "Edit on this machine"): it opens in the
   desktop's program for it (`xdg-open`, `open` or `start`), and every save
-  is uploaded until you press "Stop".
+  is uploaded until you press "Stop". The copy is kept
+  in a folder of your own while you edit it and removed afterwards. A file the
+  desktop would run instead of opening (a script, a shortcut) is copied with
+  `.txt` after its name, so that it opens in an editor; it is uploaded under
+  its own name.
 - **The transfer list** under the files runs two transfers at a time, with a
   progress bar each: Pause, Resume, Cancel, Retry (after a failure) and
   "Clear finished".
@@ -713,8 +750,11 @@ files", then
 - "Send a file (XMODEM)" after starting `rx file` on the other end;
 - "Send files (YMODEM)" after `rb`; "Receive files (YMODEM)" after
   `sb file1 file2`;
-- ZMODEM starts by itself: `sz file1 file2` on the other end receives into
-  your Downloads folder, and `rz` opens "Send files (ZMODEM)".
+- ZMODEM opens by itself: `sz file1 file2` on the other end opens "Receive
+  files (ZMODEM)" with your Downloads folder filled in, and `rz` opens "Send
+  files (ZMODEM)". Nothing is received before you press Start (any output can
+  start such an offer), and a received file never replaces one you have: a
+  taken name gets a number.
 
 A progress window shows each transfer, with Cancel.
 
@@ -739,7 +779,9 @@ arrives in a tab you are not looking at.
 
 **Login steps.** On the "Automation" page of the session form, "Login steps" answer prompts in order:
 when the output shows the awaited text, Marsa sends your answer or the saved
-password. Without a saved password, the pane asks you to type it.
+password. Without a saved password, the pane asks you to type it. A step whose
+text has not come a minute after the one before it is switched off, with those
+after it: the same words in the output of a later command get no answer.
 
 **Logging.** "Log session to a file" (raw or text with times) from the
 palette, `--log` on the command line, or `log` in a profile for every
@@ -842,6 +884,7 @@ shell_args = ["-l"]         # its arguments
 copy_on_select = true       # selected text goes to the clipboard at once (off by default)
 right_click_paste = true    # right click pastes; Shift+right-click (Ctrl on macOS) opens the menu
 paste_without_asking = true # paste several lines at once, without the "Paste N lines?" window
+osc52_no_write = true       # programs may not put text on the clipboard (off by default)
 
 [updates]
 check = true                # look for a newer release at start (off by default)
@@ -948,7 +991,7 @@ Fields of every profile:
 | `reconnect` | Reconnect by itself after a failure, waiting longer after each try (default `true`; `false` waits for Enter) |
 | `log` | Log every session of the profile: `raw` (every byte) or `text` (readable, a UTC time per line) |
 | `line_ending` | What Enter (and each pasted line) sends: `cr` (default), `lf` or `crlf` |
-| `x11` | SSH only: forward X11, like `ssh -X` |
+| `x11` | SSH only: forward X11, like `ssh -Y` (the server's programs are trusted with your screen) |
 | `color` | `"#rrggbb"`: the colour of this profile's tabs (a stripe on the tab, a square in the status bar); any colour works here, the form offers eight |
 | `[[profile.snippet]]` | `name` and `text` of snippets for this profile |
 | `[[profile.expect]]` | Login steps: when the output shows `on`, send `send`, or the saved password when `password = true` |

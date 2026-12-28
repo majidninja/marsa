@@ -282,9 +282,16 @@ fn swap_cookie(setup: &[u8], fake: &[u8], real: Option<&[u8]>) -> std::io::Resul
     Ok(out)
 }
 
-/// X11 forwarding for one SSH connection, as `ssh -X` does it: the server
-/// is given a random fake cookie; only X clients presenting it are carried
-/// to the local display, which sees the real cookie instead. `Debug` leaves
+/// X11 forwarding for one SSH connection: the server is given a random
+/// fake cookie; only X clients presenting it are carried to the local
+/// display, which sees the real cookie instead.
+///
+/// The forwarding is trusted, as with `ssh -Y` (and `ssh -X` on systems
+/// that set `ForwardX11Trusted`, such as Debian's): a forwarded program
+/// has the rights of any program on the display, so it can read the keys
+/// typed into other windows and look at them. It is for servers the
+/// person trusts; the untrusted kind (the X SECURITY extension) is not
+/// done here. `Debug` leaves
 /// both cookies out.
 #[derive(Clone)]
 pub struct Forwarding {

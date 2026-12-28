@@ -172,6 +172,11 @@ pub struct Appearance {
     /// default: a request is refused without a question.
     #[serde(default, skip_serializing_if = "is_default")]
     pub osc52_read: bool,
+    /// Keep programs from putting text on the clipboard (OSC 52). Off by
+    /// default: tmux, vim and others copy that way. With it on, what they
+    /// send is dropped. Never done while the window is locked.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub osc52_no_write: bool,
     /// Paste text of several lines at once. Off by default: such a paste
     /// first opens a window to read, edit and confirm it (each line would
     /// run as a command).
@@ -273,6 +278,27 @@ fn is_system(theme: &ThemeChoice) -> bool {
 }
 
 impl Appearance {
+    /// Only how things look: the colours, the theme, the font size, the
+    /// cursor. What a file from someone else may set here. The rest decides
+    /// what runs and what is let through (the program of local shells, what
+    /// opens at start, the clipboard and paste questions, Miftah), and stays
+    /// as it was chosen on this computer.
+    pub fn looks(&self) -> Appearance {
+        Appearance {
+            theme: self.theme,
+            font_size: self.font_size,
+            colors: self.colors,
+            custom_colors: self.custom_colors.clone(),
+            plain_output: self.plain_output,
+            hide_scrollbar: self.hide_scrollbar,
+            cursor: self.cursor,
+            cursor_blink: self.cursor_blink,
+            colorize: self.colorize.clone(),
+            schemes: self.schemes.clone(),
+            ..Appearance::default()
+        }
+    }
+
     pub fn is_default(&self) -> bool {
         *self == Appearance::default()
     }

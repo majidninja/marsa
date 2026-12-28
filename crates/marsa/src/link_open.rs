@@ -2,9 +2,9 @@
 //! handler (browser, mail program, file manager).
 //!
 //! The address comes from the remote side, so it is handed over as one
-//! argument and never through a shell: on Windows `cmd /C start` (the SFTP
-//! "Edit" opener) would run whatever follows an `&` in it, so links go
-//! through `rundll32 url.dll,FileProtocolHandler` there instead.
+//! argument and never through a shell: on Windows `cmd /C start` would run
+//! whatever follows an `&` in it, so links (and the copies the SFTP "Edit"
+//! opens) go through `rundll32 url.dll,FileProtocolHandler` there instead.
 
 use std::process::Command;
 
@@ -22,12 +22,71 @@ pub fn open(url: &str) -> Result<(), String> {
 /// Schemes opened; anything else a program links to is refused.
 const SCHEMES: &[&str] = &["http", "https", "ftp", "file", "mailto"];
 
-/// Endings of files that run when opened (on Windows the file handler runs
-/// them; elsewhere refused too, the rule is the same everywhere).
+/// Endings of files that run, or lead somewhere, when opened (on Windows
+/// and macOS the file handler does that; elsewhere refused too, the rule is
+/// the same everywhere).
 const PROGRAMS: &[&str] = &[
-    "exe", "com", "bat", "cmd", "msi", "msc", "ps1", "vbs", "vbe", "js", "jse", "wsf", "wsh",
-    "hta", "scr", "pif", "lnk", "cpl", "jar", "desktop", "sh", "command", "app",
+    "exe",
+    "com",
+    "bat",
+    "cmd",
+    "msi",
+    "msp",
+    "msc",
+    "ps1",
+    "vbs",
+    "vbe",
+    "js",
+    "jse",
+    "wsf",
+    "wsh",
+    "hta",
+    "scr",
+    "pif",
+    "lnk",
+    "cpl",
+    "jar",
+    "desktop",
+    "sh",
+    "command",
+    "app",
+    "url",
+    "reg",
+    "chm",
+    "library-ms",
+    "search-ms",
+    "searchconnector-ms",
+    "settingcontent-ms",
+    "appref-ms",
+    "application",
+    "appx",
+    "msix",
+    "terminal",
+    "tool",
+    "workflow",
+    "action",
+    "fileloc",
+    "inetloc",
+    "webloc",
+    "pkg",
+    "mpkg",
+    "dmg",
+    "scpt",
+    "applescript",
+    "appimage",
+    "run",
+    "py",
+    "pl",
+    "rb",
 ];
+
+/// Whether a file called `name` is one the desktop would run, or follow to
+/// somewhere else, when asked to open it.
+pub fn is_program(name: &str) -> bool {
+    let name = name.trim_end_matches(['.', ' ', '/', '\\']);
+    let ending = name.rsplit_once('.').map(|(_, ending)| ending.to_ascii_lowercase());
+    ending.is_some_and(|ending| PROGRAMS.contains(&ending.as_str()))
+}
 
 /// Whether `url` may be opened on this computer, named `host`: one of
 /// `SCHEMES`, and for `file:` a file of this computer that is not a
@@ -47,12 +106,24 @@ fn check(url: &str, host: &str) -> Result<(), String> {
     if !local {
         return Err(format!("the file is on {name}, not on this computer"));
     }
-    let path = path.split(['?', '#']).next().unwrap_or_default();
-    let file = decode(path.rsplit('/').next().unwrap_or_default());
-    let file = file.trim_end_matches(['.', ' ']);
-    let ending = file.rsplit_once('.').map(|(_, ending)| ending.to_ascii_lowercase());
-    if ending.is_some_and(|ending| PROGRAMS.contains(&ending.as_str())) {
-        return Err(format!("{file} is a program"));
+    let path = decode(path.split(['?', '#']).next().unwrap_or_default());
+    // `file:////server/share` and `file:///\\server\share` are another
+    // computer's files after all (and asking for them gives it the login).
+    let start = path.trim_start_matches('/');
+    if path.starts_with("//") || path.contains('\\') || start.starts_with("\\\\") {
+        return Err("the file is not on this computer".to_owned());
+    }
+    if path.chars().any(char::is_control) {
+        return Err("not a file name".to_owned());
+    }
+    // The last part, also before a `/` at the end, and a macOS program
+    // (a folder) anywhere on the way.
+    let mut parts = path.split('/').filter(|part| !part.is_empty());
+    let bundle =
+        |part: &&str| part.to_ascii_lowercase().trim_end_matches(['.', ' ']).ends_with(".app");
+    let program = parts.clone().find(bundle).or(parts.next_back().filter(|part| is_program(part)));
+    if let Some(part) = program {
+        return Err(format!("{part} is a program"));
     }
     Ok(())
 }
@@ -125,6 +196,8 @@ mod tests {
             "file://localhost/tmp/notes.txt",
             "file://box/home/me/README",
             "file://BOX/tmp/a.tar.gz",
+            "file:///home/me/three.js/README",
+            "file:///tmp/folder/",
         ] {
             assert_eq!(check(url, "box"), Ok(()), "{url}");
         }
@@ -141,6 +214,18 @@ mod tests {
             "file:///tmp/calc%2Eexe",
             "file:///tmp/calc.exe#top",
             "file:///tmp/calc.exe.",
+            "file:///tmp/calc.exe/",
+            "file:///Applications/Calculator.app/",
+            "file:///Applications/Calculator.app/Contents/Info.plist",
+            "file:////attacker/share/x",
+            "file://///attacker/share/x",
+            "file:///%5C%5Cattacker%5Cshare%5Cx",
+            "file:///%2F%2Fattacker/share/x",
+            "file:///tmp/a.url",
+            "file:///tmp/a.library-ms",
+            "file:///tmp/a.settingcontent-ms",
+            "file:///tmp/a.inetloc",
+            "file:///tmp/a.pkg",
         ] {
             assert!(check(url, "box").is_err(), "{url}");
         }

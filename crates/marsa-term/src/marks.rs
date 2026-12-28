@@ -11,6 +11,8 @@
 //! Only done while there are marks, so terminals without shell integration
 //! pay nothing.
 
+use std::collections::HashMap;
+
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line};
 use alacritty_terminal::term::cell::CellExtra;
@@ -29,6 +31,10 @@ pub struct Mark {
     pub col: u16,
 }
 
+/// The marks kept: more than any history of real commands holds, and few
+/// enough that a resize, which looks each of them up again, stays quick.
+const MAX_MARKS: usize = 4096;
+
 #[derive(Debug, Default)]
 pub(crate) struct Marks {
     /// Absolute line, column, kind; oldest first.
@@ -39,13 +45,11 @@ pub(crate) struct Marks {
     serial: u32,
 }
 
-/// A marked cell tagged for a resize: its colour, its old extra data, the
-/// marks on it (indices into the list) and where it was.
+/// A marked cell tagged for a resize: its old extra data and the marks on
+/// it (indices into the list).
 struct Tag {
-    color: ansi::Color,
     old: Option<std::sync::Arc<CellExtra>>,
     marks: Vec<usize>,
-    cell: (i32, usize),
 }
 
 /// An anchor set before an advance: the colour it carries, the history size
@@ -68,6 +72,10 @@ impl Marks {
         let mark = (self.scrolled + i64::from(point.line.0), point.column.0 as u16, kind);
         if self.list.last() != Some(&mark) {
             self.list.push(mark);
+        }
+        // Output can mark as often as it likes: the oldest go.
+        if self.list.len() > MAX_MARKS {
+            self.list.drain(..self.list.len() - MAX_MARKS);
         }
     }
 
@@ -140,11 +148,15 @@ impl Marks {
             resize(term);
             return;
         }
-        let mut tags: Vec<Tag> = Vec::new();
+        // Looked up by cell and by colour through maps: the number of
+        // marks, and of cells with an underline colour, is the output's.
+        let mut tags: Vec<Option<Tag>> = Vec::new();
+        let mut by_cell: HashMap<(i32, usize), usize> = HashMap::new();
+        let mut by_color: HashMap<[u8; 3], usize> = HashMap::new();
         let cols = term.columns();
         for (index, &(line, col, _)) in self.list.iter().enumerate() {
             let cell = ((line - self.scrolled) as i32, usize::from(col).min(cols - 1));
-            if let Some(tag) = tags.iter_mut().find(|tag| tag.cell == cell) {
+            if let Some(tag) = by_cell.get(&cell).and_then(|&at| tags[at].as_mut()) {
                 tag.marks.push(index);
                 continue;
             }
@@ -154,21 +166,25 @@ impl Marks {
             let grid_cell = &mut term.grid_mut()[Line(cell.0)][Column(cell.1)];
             let old = grid_cell.extra.clone();
             grid_cell.set_underline_color(Some(color));
-            tags.push(Tag { color, old, marks: vec![index], cell });
+            by_cell.insert(cell, tags.len());
+            by_color.insert([r, g, b], tags.len());
+            tags.push(Some(Tag { old, marks: vec![index] }));
         }
+        let mut left = tags.len();
         resize(term);
         let history = term.grid().history_size() as i32;
         let (rows, cols) = (term.screen_lines() as i32, term.columns());
         let mut list = Vec::with_capacity(self.list.len());
         'lines: for line in -history..rows {
             for col in 0..cols {
-                if tags.is_empty() {
+                if left == 0 {
                     break 'lines;
                 }
                 let cell = &mut term.grid_mut()[Line(line)][Column(col)];
-                let Some(color) = cell.underline_color() else { continue };
-                let Some(at) = tags.iter().position(|tag| tag.color == color) else { continue };
-                let tag = tags.swap_remove(at);
+                let Some(ansi::Color::Spec(rgb)) = cell.underline_color() else { continue };
+                let Some(&at) = by_color.get(&[rgb.r, rgb.g, rgb.b]) else { continue };
+                let Some(tag) = tags[at].take() else { continue };
+                left -= 1;
                 cell.extra = tag.old;
                 for index in tag.marks {
                     let kind = self.list[index].2;

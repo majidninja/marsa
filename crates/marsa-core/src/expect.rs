@@ -32,6 +32,12 @@ impl Script {
         Script { steps, next: 0, tail: Vec::new() }
     }
 
+    /// Answer nothing more.
+    pub fn stop(&mut self) {
+        self.next = self.steps.len();
+        self.tail.clear();
+    }
+
     /// Every step has been answered.
     pub fn is_done(&self) -> bool {
         self.next >= self.steps.len()

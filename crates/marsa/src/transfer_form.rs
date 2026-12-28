@@ -69,23 +69,27 @@ pub struct TransferForm {
     path: String,
     error: Option<String>,
     started: bool,
+    /// The far side started it (`sz`): said above the field.
+    offered: bool,
 }
 
 impl TransferForm {
     pub fn new(tab: usize, kind: Kind) -> TransferForm {
         let path = match kind {
             Kind::YmodemReceive | Kind::ZmodemReceive => {
-                std::env::current_dir().map(|dir| dir.display().to_string()).unwrap_or_default()
+                let folder = crate::file_transfer::download_folder();
+                folder.map(|dir| dir.display().to_string()).unwrap_or_default()
             }
             Kind::XmodemSend | Kind::YmodemSend | Kind::ZmodemSend => String::new(),
         };
-        TransferForm { tab, kind, path, error: None, started: false }
+        TransferForm { tab, kind, path, error: None, started: false, offered: false }
     }
 
-    /// A form for a transfer started without it (a far-side `sz`): it only
-    /// shows the progress and Cancel.
-    pub fn running(tab: usize, kind: Kind) -> TransferForm {
-        TransferForm { started: true, ..TransferForm::new(tab, kind) }
+    /// The form for files a program on the far side offers (`sz`): nothing
+    /// is received before the person presses Start. Any output can start
+    /// such an offer, a file shown with `cat` too.
+    pub fn offered(tab: usize) -> TransferForm {
+        TransferForm { offered: true, ..TransferForm::new(tab, Kind::ZmodemReceive) }
     }
 
     /// The job the typed path(s) ask for, or what is wrong with them.
@@ -131,6 +135,11 @@ impl TransferForm {
                     outcome = Some(Outcome::Cancel);
                 }
                 return;
+            }
+            if self.offered {
+                ui.label(
+                    "The other side offers files (sz). Close this if you did not ask for them.",
+                );
             }
             ui.label(self.kind.hint());
             let field = if self.kind.many() {

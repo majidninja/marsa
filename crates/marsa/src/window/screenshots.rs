@@ -1387,6 +1387,15 @@ fn miftah_fills_a_saved_password() {
         settle(harness);
     };
     su(&mut harness);
+    // Saved, but never used in this session: Enter would not fill it. The
+    // label says so, and Shift+Enter allows it here.
+    let label = term(&mut harness).miftah.label();
+    assert_eq!(label, Some(crate::miftah_watch::Label::Elsewhere("postgres @ box".into())));
+    save(&mut harness, &dir, "28g-miftah-elsewhere");
+    harness.key_press_modifiers(egui::Modifiers::SHIFT, Key::Enter);
+    settle(&mut harness);
+    let screen = term(&mut harness).pane.with_screen(|s| s.text());
+    assert!(!screen.contains("Authentication failure"), "Shift+Enter was sent on: {screen}");
     let label = term(&mut harness).miftah.label();
     assert_eq!(label, Some(crate::miftah_watch::Label::Ready("postgres @ box".into())));
     save(&mut harness, &dir, "28-miftah");
@@ -1439,6 +1448,8 @@ fn miftah_fills_a_saved_password() {
     term(&mut harness).pane.send("sudo ls");
     settle(&mut harness);
     harness.key_press(Key::Enter);
+    settle(&mut harness);
+    harness.key_press_modifiers(egui::Modifiers::SHIFT, Key::Enter);
     settle(&mut harness);
     let label = term(&mut harness).miftah.label();
     assert_eq!(label, Some(crate::miftah_watch::Label::Ready("tester @ box".into())));

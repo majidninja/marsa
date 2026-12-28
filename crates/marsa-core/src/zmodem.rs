@@ -350,8 +350,8 @@ struct Incoming {
     offset: u32,
 }
 
-/// Receive files (the `rz` side) into `folder`, replacing files of the
-/// same name. `progress` gets the file name and the bytes of that file
+/// Receive files (the `rz` side) into `folder`, as new files: one whose
+/// name is taken gets a number (the sender chooses the names). `progress` gets the file name and the bytes of that file
 /// received so far. Returns the paths written, in order. On an error the
 /// other side is told to stop and a file cut off is removed.
 pub async fn receive<S>(
@@ -416,8 +416,7 @@ where
                     Err(Error::Xmodem(why)) => return Err(failed(&why)),
                     Err(e) => return Err(e),
                 };
-                let path = folder.join(&name);
-                let file = tokio::fs::File::create(&path).await?;
+                let (path, file) = crate::local_name::create_new(folder, &name).await?;
                 *current = Some(Incoming { name, path, file, offset: 0 });
                 send_hex(stream, Header::with_position(ZRPOS, 0)).await?;
             }

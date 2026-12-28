@@ -3,6 +3,67 @@
 All notable changes to Marsa are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+Security: the findings of a review of the code. Update if you connect to servers
+you do not fully trust, or import files from other people.
+
+- Miftah gives a saved password by itself only in a session where you saved or
+  used it before. Everything it reads at a prompt is text the server printed,
+  so a server could show another server's prompt and be given its password. In
+  any other session the label says so, and Shift+Enter allows it there. Passwords
+  saved before ask once in each session.
+- After a reconnect, Miftah fills only the password the step it walks asks for,
+  and types a command again only if it does nothing but switch (`su`, `sudo`,
+  `ssh` with plain words) or you typed it there yourself.
+- A password changed with `passwd`, or saved over another, keeps the one before
+  it until a login with the new one worked; if that is refused, "Put it back"
+  restores it.
+- A password you type at a prompt Miftah recognised goes to the focused pane
+  only, like a filled one: not to a broadcast, not into a recorded macro.
+- SFTP: a server can no longer place downloaded files outside the folder you
+  chose by listing names with `../` or a path in them.
+- SFTP after `ssh` inside a session: a host key the server in between vouches
+  for no longer overrules a different one in your `known_hosts`, a saved
+  password is only sent to a server whose key this computer knows or you
+  accept, and a host name that server reports cannot add a line to
+  `known_hosts` that trusts the key for other servers.
+- ZMODEM no longer receives by itself: `sz` on the other side (or the same
+  bytes in any output) opens "Receive files (ZMODEM)", and nothing is received
+  before you press Start. Received files (ZMODEM, YMODEM) never replace a file:
+  a taken name gets a number. Windows device names are refused.
+- Importing a Marsa export from someone else takes nothing that runs by itself:
+  the command of local shells, profiles that run a local program, login steps,
+  X11 forwarding and settings other than the looks. Tick "I made this file
+  myself" (`marsa import --own <file>`) to take a file of your own whole.
+- "Edit on this machine" keeps its copy in a folder of your own instead of the
+  shared temporary folder and removes it afterwards, opens scripts and
+  shortcuts as text instead of running them, and on Windows no longer passes
+  the file's name through `cmd`.
+- Links: `file:` addresses that lead to another computer (`file:////server/...`)
+  or to a program are refused in more forms.
+- A profile cannot be named like another kind of keychain entry (`miftah:...`,
+  `ssh://...`), which would have given it that entry's password.
+- Login steps are switched off when their text has not come a minute after the
+  step before, so the same words in a later output get no answer.
+- When a server known by one type of host key shows a key of another type, the
+  question says so instead of asking as for a new server.
+- Session logs, exports and their folders are made readable by you alone; the
+  profile file is no longer written through a link or a leftover file.
+- A key file other users can read gets a warning.
+- New setting "Programs may not put text on the clipboard (OSC 52)"; programs
+  never write the clipboard while the window is locked, and a tab out of sight
+  that does it is named in the status bar.
+- `scp` downloads replace the local file only once the download is whole.
+- Output can no longer slow the window down with very many shell marks, long
+  runs of brackets after a link, or (in `known_hosts` and `~/.ssh/config`)
+  patterns of many `*`.
+- Secrets are wiped from memory when they are no longer needed.
+- X11 forwarding is described as what it is: trusted, like `ssh -Y`.
+- Releases: the build tools are fixed versions checked against their checksums,
+  and each downloadable file gets a signed statement of where it was built
+  (`gh attestation verify <file> --repo majidninja/marsa`).
+
 ## v0.4.0 (2026-12-28)
 
 - Remote desktops in a tab: VNC and RDP (Windows, xrdp) are kinds in "New session",

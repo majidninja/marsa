@@ -37,7 +37,7 @@ use crate::desktop_view;
 use crate::dialogs::{Asker, Prompt};
 use crate::emoji;
 use crate::file_drop::FileDrop;
-use crate::file_transfer::{self, Job};
+
 use crate::fleet;
 use crate::fonts;
 use crate::highlight_edit;
@@ -928,7 +928,7 @@ fn expect_for(profiles: &[Profile], origin: &Origin) -> Option<Expect> {
     let profile = profiles.iter().find(|p| &p.name == name)?;
     let script = profile.expect_script()?;
     let store: Arc<dyn SecretStore> = Arc::new(KeychainStore::new());
-    Some(Expect { script, password: Some((store, name.clone())) })
+    Some(Expect::new(script, Some((store, name.clone()))))
 }
 
 /// What Enter sends in a session: as the profile it was opened from says, else CR.
@@ -1453,7 +1453,7 @@ impl eframe::App for App {
         let now = ctx.input(|i| i.time);
         apply_appearance(ctx, &self.appearance, &mut self.theme);
         self.mark_dropped(now);
-        self.zmodem_starts(ctx);
+        self.zmodem_starts();
         self.alerts(ctx);
         self.clipboard_reads();
         for tab in self.tabs.iter_mut() {
@@ -2154,6 +2154,17 @@ impl Typed {
     }
 }
 
+/// `text` without the characters that change the direction it is drawn in
+/// or hide in it (bidirectional marks, zero-width ones, controls): what the
+/// far side named is shown as the letters it is made of.
+fn plain_text(text: &str) -> String {
+    let hidden = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{061C}' | '\u{FEFF}')
+    };
+    text.chars().filter(|c| !hidden(*c)).collect()
+}
+
 /// Who logged in to a session from `origin`, for Miftah when the shell
 /// prompt does not say: the SSH user (this machine's user when the profile
 /// names none) and host, or this machine's user on `localhost`.
@@ -2191,9 +2202,15 @@ fn miftah_input(
         return (Vec::new(), false);
     }
     let mut out = Vec::with_capacity(input.len());
-    let mut filled = false;
+    // What is typed at a password prompt is a password: this pane's alone,
+    // like a filled one.
+    let mut filled = watch.at_password() && !input.is_empty();
     for typed in input {
         match &typed {
+            // Shift+Enter at a password saved for another session: allowed here.
+            Typed::Key(egui::Key::Enter, mods) if mods.shift_only() && watch.confirm() => {
+                continue;
+            }
             Typed::Key(egui::Key::Enter, mods) if mods.is_none() => {
                 if let Some(first) = watch.enter(view, now) {
                     // The first character goes in place of Enter; the echo
@@ -2208,7 +2225,7 @@ fn miftah_input(
             Typed::Key(egui::Key::C | egui::Key::U, mods) if mods.ctrl => watch.cancel_typed(),
             Typed::Bytes(bytes) if bytes.as_slice() == [0x03] => watch.cancel_typed(),
             Typed::Text(text, _) | Typed::Paste(text) => watch.typed(text),
-            _ => {}
+            _ => watch.other_key(),
         }
         out.push(typed);
     }
@@ -2241,6 +2258,10 @@ fn miftah_marks(
             Label::Generate(who) => {
                 format!("{}  {who}  ·  Enter: set a generated password", crate::style::icon::KEY)
             }
+            Label::Elsewhere(who) => format!(
+                "{}  {who}  ·  not used in this session before  ·  Shift+Enter allows it here",
+                crate::style::icon::KEY
+            ),
         };
         let galley = painter.layout_no_wrap(text, font, egui::Color32::from_rgb(24, 24, 27));
         let size = galley.size() + egui::vec2(12.0, 0.0);
@@ -2255,6 +2276,13 @@ fn miftah_marks(
         Notice::Refused(who) => {
             (format!("The saved password of {} was refused.", who.label()), "Forget it")
         }
+        Notice::RefusedNew(who) => (
+            format!(
+                "The saved password of {} was refused. The one saved before it is still kept.",
+                who.label()
+            ),
+            "Put it back",
+        ),
         Notice::Echoed(who) => (
             format!(
                 "This prompt showed what was typed, so the password of {} was not sent.",
@@ -2276,7 +2304,7 @@ fn miftah_marks(
     };
     let no = match notice {
         Notice::Save(..) => Some("Not now"),
-        Notice::Refused(..) => Some("Keep it"),
+        Notice::Refused(..) | Notice::RefusedNew(..) => Some("Keep it"),
         // The others only tell: one button.
         _ => None,
     };
@@ -2727,6 +2755,7 @@ impl App {
         };
         let locked = self.guard.is_locked();
         let mut attention = false;
+        let mut copied_by = None;
         for tab in self.tabs.iter_mut() {
             for term in tab.item.leaves_mut() {
                 if term.watching != self.highlights_version {
@@ -2743,13 +2772,24 @@ impl App {
                     term.reads_clipboard = self.appearance.osc52_read;
                     term.pane.set_clipboard_read(term.reads_clipboard);
                 }
-                // OSC 52 from tmux, vim, ... in any pane.
-                match term.pane.take_copied() {
+                // OSC 52 from tmux, vim, ... in any pane. Not while the
+                // window is locked, and not when the person turned it off;
+                // a pane out of sight that does it is named.
+                let allowed = !locked && !self.appearance.osc52_no_write;
+                let copied = term.pane.take_copied().filter(|_| allowed);
+                if copied.is_some() && !in_view.contains(&term.id) {
+                    let title = term.pane.title().unwrap_or_else(|| "A tab".to_owned());
+                    copied_by = Some(format!("{} put text on the clipboard", plain_text(&title)));
+                }
+                match copied {
                     Some((true, text)) => clipboard::set_primary(text),
                     Some((false, text)) => ctx.copy_text(text),
                     None => {}
                 }
             }
+        }
+        if copied_by.is_some() {
+            self.notice = copied_by;
         }
         if attention {
             let kind = egui::UserAttentionType::Informational;
@@ -2866,10 +2906,12 @@ impl App {
     }
 
     /// Answer a ZMODEM program started on the far side of a pane: a sender
-    /// (`sz`) is received into the download folder by itself, a receiver
-    /// (`rz`) gets the "Send files (ZMODEM)" form. The form only opens for
-    /// the focused pane of a tab while no other form is open.
-    fn zmodem_starts(&mut self, ctx: &egui::Context) {
+    /// (`sz`) gets the "Receive files (ZMODEM)" form, a receiver (`rz`) the
+    /// "Send files (ZMODEM)" form. Nothing is received or sent before the
+    /// person says so: the bytes that start it can be in any output. The
+    /// form only opens for the focused pane of a tab while no other form is
+    /// open.
+    fn zmodem_starts(&mut self) {
         let mut form = None;
         for (index, tab) in self.tabs.iter().enumerate() {
             let focus = tab.item.focus();
@@ -2877,15 +2919,10 @@ impl App {
                 let Some(start) = term.pane.take_zmodem_start() else { continue };
                 let may_show = leaf == focus && self.transfer.is_none() && form.is_none();
                 match start {
-                    Start::Sender => {
-                        let job = Job::ZmodemReceive(file_transfer::download_folder());
-                        let ctx = ctx.clone();
-                        term.pane.start_transfer(job, &self.runtime, move || ctx.request_repaint());
-                        if may_show {
-                            let kind = transfer_form::Kind::ZmodemReceive;
-                            form = Some(TransferForm::running(index, kind));
-                        }
-                    }
+                    Start::Sender if may_show => form = Some(TransferForm::offered(index)),
+                    Start::Sender => term.pane.note(
+                        "The other side offers files (sz): Transfer files > Receive files (ZMODEM)",
+                    ),
                     Start::Receiver if may_show => {
                         form = Some(TransferForm::new(index, transfer_form::Kind::ZmodemSend));
                     }
@@ -4276,7 +4313,10 @@ impl App {
                 if let Some(link) = leaves.iter().find_map(|term| term.link.as_ref()) {
                     ui.separator();
                     let open = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
-                    let text = format!("{}  {}  ({open}+click opens)", icon::LINK, link.url);
+                    // As it is, letter by letter: marks that turn the text
+                    // around would show another address than the one opened.
+                    let url = plain_text(&link.url);
+                    let text = format!("{}  {url}  ({open}+click opens)", icon::LINK);
                     ui.add(egui::Label::new(text).truncate());
                 }
                 if self.broadcast.is_on() {
@@ -4733,7 +4773,7 @@ impl App {
             tunnels: self.tunnels.clone(),
             profiles: self.profiles.clone(),
         };
-        let contents = match form.show(ctx, &self.runtime, file) {
+        let (contents, own) = match form.show(ctx, &self.runtime, file) {
             bundle_view::Outcome::Open => return,
             bundle_view::Outcome::Closed(notice) => {
                 self.bundle_window = None;
@@ -4742,7 +4782,7 @@ impl App {
                 }
                 return;
             }
-            bundle_view::Outcome::Import(contents) => *contents,
+            bundle_view::Outcome::Import(contents, own) => (*contents, own),
         };
         self.bundle_window = None;
         if self.profiles_error.is_some() {
@@ -4751,7 +4791,7 @@ impl App {
         }
         let mut current = self.profile_file();
         let names = cli_bundle::new_names(&current, &contents.file);
-        let added = current.absorb(contents.file);
+        let added = current.absorb(contents.file, own);
         if current.appearance.font != self.appearance.font {
             let (has_bold, _) = install_fonts(ctx, current.appearance.font.as_deref());
             self.has_bold = has_bold;
@@ -4770,8 +4810,12 @@ impl App {
         self.tunnels = tunnels;
         (self.folders, self.appearance, self.snippets, self.highlights, self.profiles) =
             (folders, appearance, snippets, highlights, profiles);
+        let left_out = match added.left_out {
+            0 => String::new(),
+            n => format!("; {n} things that run by themselves were not taken"),
+        };
         self.notice = Some(format!(
-            "Imported {} profiles, {} snippets, {} highlight rules, {} tunnels",
+            "Imported {} profiles, {} snippets, {} highlight rules, {} tunnels{left_out}",
             added.profiles, added.snippets, added.highlights, added.tunnels
         ));
         if added.any() && !self.save_profiles() {

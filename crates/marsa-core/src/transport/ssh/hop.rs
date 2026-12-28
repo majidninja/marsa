@@ -168,8 +168,10 @@ impl Place {
             lines.find(|(key, _)| key.eq_ignore_ascii_case(name)).map(|(_, value)| value.trim())
         };
         let proxied = |name| value(name).is_some_and(|value| !value.eq_ignore_ascii_case("none"));
+        // The server's own word: only what names one server is believed.
+        let host = value("hostname").filter(|host| crate::known_hosts::is_host(host))?;
         Some(Place {
-            host: value("hostname")?.to_owned(),
+            host: host.to_owned(),
             port: value("port")?.parse().ok()?,
             proxied: proxied("proxyjump") || proxied("proxycommand"),
         })
@@ -357,6 +359,9 @@ mod tests {
         let jumping = "hostname db1\nport 22\nproxyjump bastion\n";
         assert!(Place::parse(jumping).unwrap().proxied);
         assert_eq!(Place::parse("unknown option -- G\n"), None);
+        // Not the name of one server: not believed.
+        assert_eq!(Place::parse("hostname bank.example,*\nport 22\n"), None);
+        assert_eq!(Place::parse("hostname a b\nport 22\n"), None);
 
         let key =
             "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJdD7y3aLq454yWBdwLWbieU1ebz9/cu7/QEXn9OIeZJ";

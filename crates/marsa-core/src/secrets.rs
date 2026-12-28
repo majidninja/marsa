@@ -24,10 +24,35 @@ pub enum SecretKind {
     Passphrase,
 }
 
+/// Whether `name` is one the keychain entries of something other than a
+/// profile are filed under: Miftah's (`miftah:root@db`) and those of
+/// connections made without a profile (`ssh://root@db:22`). A profile
+/// called so would be given that secret, so no profile is.
+pub fn is_reserved(name: &str) -> bool {
+    let name = name.trim_start().to_ascii_lowercase();
+    name.starts_with("miftah:") || name.starts_with("miftah-") || name.contains("://")
+}
+
+/// `name` as a profile may be called: a reserved one ([`is_reserved`]) gets
+/// a `_` before it, and its `://` loses a stroke.
+pub fn profile_name(name: String) -> String {
+    match is_reserved(&name) {
+        true => format!("_{}", name.trim_start().replace("://", ":/")),
+        false => name,
+    }
+}
+
 /// A secret value. Its `Debug` output never shows the content, so it cannot
-/// leak through logs or panic messages.
+/// leak through logs or panic messages, and its memory is wiped when it is
+/// dropped.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Secret(String);
+
+impl Drop for Secret {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.0);
+    }
+}
 
 impl Secret {
     pub fn new(value: impl Into<String>) -> Secret {
@@ -142,6 +167,18 @@ pub fn restore(store: &dyn SecretStore, secrets: &[Exported], only: &[String]) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_profile_is_never_called_like_another_kind_of_secret() {
+        for name in ["miftah:root@prod-db", " Miftah:x", "miftah-places:a@b", "ssh://root@db:22"] {
+            assert!(is_reserved(name), "{name}");
+            assert!(!is_reserved(&profile_name(name.to_owned())), "{name}");
+        }
+        for name in ["web-1", "miftah", "db: prod", "a/b"] {
+            assert!(!is_reserved(name), "{name}");
+            assert_eq!(profile_name(name.to_owned()), name);
+        }
+    }
 
     #[test]
     fn memory_store_sets_gets_replaces_and_deletes() {

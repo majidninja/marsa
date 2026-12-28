@@ -27,9 +27,10 @@ pub enum Outcome {
     Open,
     /// Closed, with a line for the sidebar if something happened.
     Closed(Option<String>),
-    /// An export was opened: merge it (the window is closed). Boxed: a
-    /// whole profile file is large next to the other variants.
-    Import(Box<Contents>),
+    /// An export was opened: merge it (the window is closed), whole when
+    /// the person says the file is their own. Boxed: a whole profile file
+    /// is large next to the other variants.
+    Import(Box<Contents>, bool),
 }
 
 /// What the work off the UI thread came back with.
@@ -46,6 +47,8 @@ pub struct Form {
     passphrase: String,
     again: String,
     with_secrets: bool,
+    /// Import: the file is the person's own (see `ProfileFile::absorb`).
+    own: bool,
     error: Option<String>,
     busy: bool,
     done: (mpsc::Sender<Done>, mpsc::Receiver<Done>),
@@ -59,6 +62,7 @@ impl Form {
             passphrase: String::new(),
             again: String::new(),
             with_secrets: false,
+            own: false,
             error: None,
             busy: false,
             done: mpsc::channel(),
@@ -90,7 +94,7 @@ impl Form {
             self.busy = false;
             match done {
                 Ok(Finished::Exported(notice)) => return Outcome::Closed(Some(notice)),
-                Ok(Finished::Opened(contents)) => return Outcome::Import(contents),
+                Ok(Finished::Opened(contents)) => return Outcome::Import(contents, self.own),
                 Err(e) => self.error = Some(e),
             }
         }
@@ -117,6 +121,13 @@ impl Form {
             if self.mode == Mode::Export {
                 let label = "Include passwords saved in the system keychain";
                 ui.checkbox(&mut self.with_secrets, label);
+            }
+            if self.mode == Mode::Import {
+                ui.checkbox(&mut self.own, "I made this file myself").on_hover_text(
+                    "Then it is taken whole. From someone else's file, nothing is taken that \
+                     runs by itself: commands of local shells, login steps, X11 forwarding, \
+                     and settings other than the looks.",
+                );
             }
             if self.busy {
                 ui.label("Working...");
@@ -202,10 +213,7 @@ fn export(
     let count = profiles.profiles.len();
     let sealed = cli_bundle::seal(&Contents { file: profiles, secrets }, passphrase)
         .map_err(|e| e.to_string())?;
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
+    marsa_core::private::create_new(path)
         .and_then(|mut out| out.write_all(&sealed))
         .map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(format!("Exported {count} profiles ({what}) to {}", path.display()))

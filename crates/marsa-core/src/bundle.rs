@@ -150,11 +150,12 @@ pub fn open(passphrase: &str, bundle: &[u8]) -> Result<Vec<u8>, Error> {
 fn cipher(passphrase: &str, salt: &[u8], cost: Cost) -> Result<Aes256Gcm, Error> {
     let params = Params::new(cost.memory_kib, cost.passes, cost.lanes, Some(32))
         .map_err(|e| Error::Kdf(e.to_string()))?;
-    let mut key = [0u8; 32];
+    // Wiped when it goes out of scope.
+    let mut key = zeroize::Zeroizing::new([0u8; 32]);
     Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
-        .hash_password_into(passphrase.as_bytes(), salt, &mut key)
+        .hash_password_into(passphrase.as_bytes(), salt, &mut *key)
         .map_err(|e| Error::Kdf(e.to_string()))?;
-    Ok(Aes256Gcm::new(&Key::<Aes256Gcm>::from(key)))
+    Ok(Aes256Gcm::new(&Key::<Aes256Gcm>::from(*key)))
 }
 
 /// What `marsa export` seals: the profile file and, only when asked for, the
@@ -206,7 +207,7 @@ mod tests {
         let lock = file.lock.clone();
         let mut other = ProfileFile::default();
         other.lock.set_password("theirs").unwrap();
-        file.absorb(other);
+        file.absorb(other, true);
         assert_eq!(file.lock, lock);
     }
 

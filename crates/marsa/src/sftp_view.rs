@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use eframe::egui;
+use marsa_core::local_name::plain;
 use marsa_core::sftp::{Entry, EntryKind, Sftp};
 use marsa_core::transport::ssh as transport;
 use tokio::runtime::Handle;
@@ -443,7 +444,9 @@ impl SftpView {
                 let _ = sender.send(Reply::Edit { id, edit });
                 wake();
             };
-            let base = std::env::temp_dir().join("marsa");
+            let Some(base) = remote_edit::folder() else {
+                return report(Edit::Failed("no folder of yours for the copy".to_owned()));
+            };
             let open = remote_edit::open_with_desktop;
             remote_edit::run(&*sftp, &remote, &base, open, remote_edit::LOOK_EVERY, report).await;
         });
@@ -1395,15 +1398,18 @@ async fn remove_tree(sftp: &Sftp, root: &str) -> marsa_core::Result<()> {
 
 /// The downloads of `items` into local `folder`: files as they are,
 /// folders walked (and made here). Stops at the first error, keeping what
-/// was found.
+/// was found. The server chooses the names: each is made one plain file
+/// name first, so that nothing lands outside `folder`.
 async fn expand_download(
     sftp: &Sftp,
     folder: &Path,
     items: Vec<Item>,
 ) -> (Vec<Planned>, Option<String>) {
     let mut jobs = Vec::new();
-    let mut todo: Vec<(String, PathBuf, EntryKind)> =
-        items.into_iter().map(|item| (item.path, folder.join(&item.name), item.kind)).collect();
+    let mut todo: Vec<(String, PathBuf, EntryKind)> = items
+        .into_iter()
+        .map(|item| (item.path, folder.join(plain(&item.name)), item.kind))
+        .collect();
     while let Some((remote, local, kind)) = todo.pop() {
         if kind != EntryKind::Dir {
             let renamed = local_conflict(&local).await.map(|free| (free, remote.clone()));
@@ -1417,7 +1423,7 @@ async fn expand_download(
             Ok(entries) => {
                 for entry in entries {
                     let path = sftp_panel::join(&remote, &entry.name);
-                    todo.push((path, local.join(&entry.name), entry.kind));
+                    todo.push((path, local.join(plain(&entry.name)), entry.kind));
                 }
             }
             Err(e) => return (jobs, Some(format!("{remote}: {e}"))),
@@ -1590,10 +1596,11 @@ async fn listing(sftp: &Sftp, dir: &str) -> marsa_core::Result<(String, Vec<Entr
 }
 
 /// Where a download of remote file `name` goes: into `local` if it is a
-/// folder, else to `local` itself.
+/// folder (under a plain name, whatever the server calls it), else to
+/// `local` itself.
 async fn download_target(local: &Path, name: &str) -> PathBuf {
     match tokio::fs::metadata(local).await {
-        Ok(meta) if meta.is_dir() => local.join(name),
+        Ok(meta) if meta.is_dir() => local.join(plain(name)),
         _ => local.to_path_buf(),
     }
 }
@@ -1770,6 +1777,22 @@ mod tests {
         ];
         assert_eq!(found, expected);
         assert!(here.join("site/css").is_dir());
+
+        // A server that names its files as paths gets them as plain names,
+        // inside the chosen folder.
+        let named = |name: &str| Item {
+            path: "/notes.txt".to_owned(),
+            name: name.to_owned(),
+            kind: EntryKind::File,
+        };
+        let odd =
+            vec![named("../../.config/autostart/x.desktop"), named("/etc/passwd"), named("..")];
+        let (jobs, error) = expand_download(&sftp, &here, odd).await;
+        assert_eq!(error, None);
+        assert_eq!(jobs.len(), 3);
+        for job in &jobs {
+            assert_eq!(job.local.parent(), Some(here.as_path()), "{}", job.local.display());
+        }
 
         // Upload a local folder: its folders are made on the server.
         let there = scratch("upload");

@@ -1,7 +1,7 @@
 //! `--log <file>` on the command line: the one session of the process is
 //! copied to a file as it is printed (`--log-text` for text with times).
 
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{self, BufWriter};
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -47,7 +47,7 @@ pub fn take_options<'a>(args: &[&'a str]) -> Result<(Vec<&'a str>, Option<LogOpt
 /// Start logging to `option.path` (appended to if it exists). Only the
 /// first call of a process takes effect.
 pub fn open(option: &LogOption) -> io::Result<()> {
-    let file = OpenOptions::new().create(true).append(true).open(&option.path)?;
+    let file = marsa_core::private::append(&option.path)?;
     let log = SessionLog::new(BufWriter::new(file), option.format);
     let _ = LOG.set(Mutex::new(Some(log)));
     Ok(())

@@ -358,7 +358,13 @@ pub async fn hop<A: Ask + Sync + ?Sized>(
         None => Err(Error::Auth(options.user.clone())),
     };
     let connection = match typed {
-        Err(Error::Auth(_)) => try_password(&options, &saved, ask).await,
+        // A saved password is this computer's secret, and the keys above
+        // are only what the server in between says: it goes to a server
+        // whose key this computer knows, or the person accepts here.
+        Err(Error::Auth(_)) => {
+            let options = SshOptions { trusted_host_keys: Vec::new(), ..options };
+            try_password(&options, &saved, ask).await
+        }
         result => result,
     };
     let next = Via::new(Arc::new(connection.map_err(|e| e.to_string())?));
@@ -533,6 +539,9 @@ async fn login<T: Opened, A: Ask + Sync + ?Sized>(
     // Secrets are filed under the profile, or under the place for a target
     // typed on the command line.
     let name = match profile {
+        Some(profile) if marsa_core::secrets::is_reserved(profile) => {
+            return Err(format!("\"{profile}\" cannot be the name of a profile"));
+        }
         Some(profile) => profile.to_string(),
         None => format!("ssh://{}@{}:{}", options.user, options.host, options.port),
     };
@@ -566,6 +575,9 @@ async fn try_key<T: Opened, A: Ask + Sync + ?Sized>(
     path: PathBuf,
     ask: &A,
 ) -> Result<T, Error> {
+    if let Some(warning) = transport::key_file_warning(&path) {
+        ask.tell(&warning);
+    }
     let auth = SshAuth::KeyFile { path: path.clone(), passphrase: None };
     let name = match try_auth(options, auth, ask).await {
         Err(Error::KeyEncrypted { path }) => path,
@@ -623,8 +635,25 @@ async fn try_auth<T: Opened, A: Ask + Sync + ?Sized>(
     let options = SshOptions { auth, ..options.clone() };
     match T::open(options.clone()).await {
         Err(Error::HostKeyUnknown { fingerprint, key }) => {
+            // Known by a key of another type, the server was asked for that
+            // one and still showed this: not the question of a new server.
+            let text = options.known_hosts.as_deref().and_then(|path| known_hosts::read(path).ok());
+            let known =
+                text.map(|text| known_hosts::known_types(&text, &options.host, options.port));
+            let known: Vec<String> =
+                known.unwrap_or_default().iter().map(ToString::to_string).collect();
+            let what = match known.is_empty() {
+                true => "is not known".to_owned(),
+                false => format!(
+                    "is known by another key ({}), and now shows one of the type {} that is \
+                     not known.\nA server does not change its key by itself: it was set up \
+                     again, or someone sits between you and it",
+                    known.join(", "),
+                    key.algorithm()
+                ),
+            };
             let accepted = ask.confirm(&format!(
-                "The server {} (port {}) is not known.\n\
+                "The server {} (port {}) {what}.\n\
                  Its host key fingerprint is {fingerprint}.\n\
                  Trust this key and continue connecting (yes/no)? ",
                 options.host, options.port

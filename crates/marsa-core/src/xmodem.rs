@@ -342,10 +342,10 @@ fn header(file: Option<(&str, u64)>) -> Result<Vec<u8>> {
     Ok(packet(0, &content, true))
 }
 
-/// A name the receiver can use as is: not empty, not `.` or `..`, no path
-/// separators (either platform's), drive colons or NULs.
+/// A name the receiver can use as is on any system (see
+/// [`crate::local_name::is_plain`]).
 pub(crate) fn check_name(name: &str) -> Result<()> {
-    if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\', ':', '\0']) {
+    if !crate::local_name::is_plain(name) {
         return Err(failed(&format!("not a plain file name: {name:?}")));
     }
     Ok(())
@@ -406,8 +406,7 @@ where
             }
         };
         write(stream, &[ACK]).await?;
-        let path = folder.join(&name);
-        let mut file = tokio::fs::File::create(&path).await?;
+        let (path, mut file) = crate::local_name::create_new(folder, &name).await?;
         let file_progress = |received| progress(&name, received);
         let result = receive_timed(stream, &mut file, file_progress, timing, size).await;
         drop(file);

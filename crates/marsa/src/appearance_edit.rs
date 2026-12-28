@@ -53,6 +53,7 @@ pub struct Form {
     pub right_click_paste: bool,
     /// Programs may read the clipboard (OSC 52), asked each time.
     pub osc52_read: bool,
+    pub osc52_no_write: bool,
     /// Ask before pasting several lines (the opposite of `paste_without_asking`).
     pub ask_paste: bool,
     /// Show the panes' scrollbar (the opposite of `hide_scrollbar`).
@@ -163,6 +164,7 @@ pub fn form(
         copy_on_select: appearance.copy_on_select,
         right_click_paste: appearance.right_click_paste,
         osc52_read: appearance.osc52_read,
+        osc52_no_write: appearance.osc52_no_write,
         ask_paste: !appearance.paste_without_asking,
         scrollbar: !appearance.hide_scrollbar,
         cursor: appearance.cursor,
@@ -220,6 +222,7 @@ pub fn appearance(form: &Form) -> Result<Appearance, String> {
         copy_on_select: form.copy_on_select,
         right_click_paste: form.right_click_paste,
         osc52_read: form.osc52_read,
+        osc52_no_write: form.osc52_no_write,
         paste_without_asking: !form.ask_paste,
         plain_output: !form.colorize,
         hide_scrollbar: !form.scrollbar,
@@ -517,6 +520,8 @@ fn mouse(ui: &mut egui::Ui, form: &mut Form) {
     ui.checkbox(&mut form.right_click_paste, paste);
     let text = "Programs may read the clipboard (OSC 52), asking me each time";
     ui.checkbox(&mut form.osc52_read, text);
+    let text = "Programs may not put text on the clipboard (OSC 52)";
+    ui.checkbox(&mut form.osc52_no_write, text);
     let text = "Show a paste of several lines first, to edit it and confirm";
     ui.checkbox(&mut form.ask_paste, text);
 }
@@ -884,6 +889,7 @@ mod tests {
             copy_on_select: true,
             right_click_paste: true,
             osc52_read: true,
+            osc52_no_write: true,
             paste_without_asking: true,
             plain_output: true,
             hide_scrollbar: true,

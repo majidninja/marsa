@@ -8,6 +8,8 @@ repository.workspace = true
 license.workspace = true
 
 [dependencies]
+# Wipes secrets from memory when they are dropped.
+zeroize = "1"
 # Mosh's encryption, with `ocb3`; `aes` is already in the build through russh.
 aes = "0.9"
 # Encrypted bundles (export); both already in the build through russh.
