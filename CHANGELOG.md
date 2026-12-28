@@ -8,7 +8,8 @@ All notable changes to Marsa are listed here. Versions follow
 - New start page: a radar of your servers (which answer, and how fast), what needs
   attention, this computer live with its IP addresses and the programs listening on
   its ports, and the processor, memory and disk of the Linux servers you have open.
-  Watching servers is off until you switch it on. The connect field, the new session cards and the recent
+  Watching servers is off until you switch it on; "Ping" on the radar asks each
+  server once without it. The connect field, the new session cards and the recent
   sessions are gone from it (`recent.txt` is no longer used); quick connect and
   "New session" are in the toolbar.
 - Post-quantum SSH: `sntrup761x25519-sha512` beside `mlkem768x25519-sha256`, so

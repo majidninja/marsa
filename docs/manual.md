@@ -99,7 +99,8 @@ bar) with the session tree on the left. It shows:
   (each ring is ten times slower than the one inside it); red at the rim is no
   answer. A ring instead of a dot means that only the gateway in front of the
   server could be asked (a login such as `me@server@gateway`), or that nothing is
-  known. Click a server to connect, or to go to its tab when it is open.
+  known. Click a server to connect, or to go to its tab when it is open. "Ping" in
+  its corner asks every server once, also when watching is off.
 - **What needs attention**: servers that do not answer, and disks and memory more
   than 90% full.
 - **This computer**: processor (and each core), memory, the disk with your home
@@ -114,7 +115,7 @@ bar) with the session tree on the left. It shows:
 
 Watching the servers is off until you click "Start watching" (also in Settings ▸
 General). Marsa then connects once to each server's port and hangs up, without
-logging in; servers may log that. It does so again only when you click "Check now",
+logging in; servers may log that. It does so again only when you click "Ping",
 switch watching on again or restart Marsa. While the start page is shown, on servers
 with an open session it reads `/proc` and `df` every 5 seconds over the same
 connection; nothing is installed, and logins through a gateway are left alone.

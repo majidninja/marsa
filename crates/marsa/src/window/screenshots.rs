@@ -153,6 +153,28 @@ fn home_page_watching_screenshots() {
     // It says "copied" for a moment only.
     harness.run_steps(3);
     save(&mut harness, &dir, "01g-home-address");
+    // Without watching, "Ping" asks a server (here, on this computer) once.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listen");
+    let port = listener.local_addr().expect("the address").port();
+    let target = Target::Tcp { host: "127.0.0.1".into(), port, proxy: None };
+    let app = harness.state_mut();
+    app.appearance.watch_servers = false;
+    app.profiles = vec![Profile::new("local", "", target)];
+    settle(&mut harness);
+    assert!(!harness.state().home.fleet.is_shown(false));
+    harness.get_by_label_contains("Ping").click();
+    harness.run_steps(3);
+    let start = std::time::Instant::now();
+    while harness.state().home.fleet.is_looking() && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    settle(&mut harness);
+    let app = harness.state();
+    let view = app.home.fleet.views(&app.profiles, &Default::default(), false).remove(0);
+    assert!(matches!(view.reach, crate::fleet::Reach::Up(_)), "{:?}", view.reach);
+    assert_eq!(view.history.len(), 1);
+    assert!(!app.appearance.watch_servers);
+    save(&mut harness, &dir, "01h-home-ping");
 }
 
 #[test]

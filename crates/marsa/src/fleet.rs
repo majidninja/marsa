@@ -15,7 +15,7 @@ use tokio::runtime::Handle;
 
 /// What watching does, for the switch's tooltip.
 pub const WATCH_HINT: &str = "Connect once to each server's port and hang up (no login); again \
-    only with \"Check now\". While the start page is shown, on Linux servers with an open session, also read \
+    only with \"Ping\". While the start page is shown, on Linux servers with an open session, also read \
     load, memory and disk every 5 seconds over that session's connection.";
 
 /// Between two readings of a connected server.
@@ -63,6 +63,21 @@ struct Shared {
     probing: bool,
     /// When servers were last asked.
     started: Option<Instant>,
+    /// They were asked with the button: shown without watching too.
+    by_hand: bool,
+}
+
+impl Shared {
+    /// Forget deleted and edited profiles, and add the new ones.
+    fn follow(&mut self, profiles: &[Profile]) {
+        self.servers.retain(|name, _| profiles.iter().any(|p| &p.name == name));
+        for profile in profiles {
+            let server = self.servers.entry(profile.name.clone()).or_default();
+            if server.target.as_ref() != Some(&profile.target) {
+                *server = Server { target: Some(profile.target.clone()), ..Server::default() };
+            }
+        }
+    }
 }
 
 /// The sessions open in tabs, by profile name.
@@ -158,28 +173,8 @@ fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
 impl Fleet {
     /// Start what is due; called while the page is shown and watching is on.
     pub fn tick(&self, runtime: &Handle, ctx: &egui::Context, profiles: &[Profile], open: &Open) {
+        self.ask(runtime, ctx, profiles);
         let mut shared = lock(&self.shared);
-        shared.servers.retain(|name, _| profiles.iter().any(|p| &p.name == name));
-        for profile in profiles {
-            let server = shared.servers.entry(profile.name.clone()).or_default();
-            if server.target.as_ref() != Some(&profile.target) {
-                *server = Server { target: Some(profile.target.clone()), ..Server::default() };
-            }
-        }
-        if !shared.probing {
-            let mut targets = Vec::new();
-            for profile in profiles.iter().filter(|p| address(&p.target).is_some()) {
-                let Some(server) = shared.servers.get_mut(&profile.name) else { continue };
-                if !server.asked {
-                    server.asked = true;
-                    targets.push((profile.name.clone(), profile.target.clone()));
-                }
-            }
-            if !targets.is_empty() {
-                (shared.probing, shared.started) = (true, Some(Instant::now()));
-                runtime.spawn(probe_all(self.shared.clone(), targets, ctx.clone()));
-            }
-        }
         for profile in profiles {
             let Some(Some(connection)) = open.get(&profile.name) else { continue };
             // A gateway may refuse commands, or record each as a session.
@@ -199,11 +194,54 @@ impl Fleet {
         }
     }
 
-    /// Ask every server again at the next frame.
-    pub fn look_again(&self) {
+    /// Ask the servers not asked yet, unless some are being asked.
+    fn ask(&self, runtime: &Handle, ctx: &egui::Context, profiles: &[Profile]) {
+        let mut shared = lock(&self.shared);
+        shared.follow(profiles);
+        if shared.probing {
+            return;
+        }
+        let mut targets = Vec::new();
+        for profile in profiles.iter().filter(|p| address(&p.target).is_some()) {
+            let Some(server) = shared.servers.get_mut(&profile.name) else { continue };
+            if !server.asked {
+                server.asked = true;
+                targets.push((profile.name.clone(), profile.target.clone()));
+            }
+        }
+        if !targets.is_empty() {
+            (shared.probing, shared.started) = (true, Some(Instant::now()));
+            runtime.spawn(probe_all(self.shared.clone(), targets, ctx.clone()));
+        }
+    }
+
+    /// Ask every server once, now, whether watching is on or not.
+    pub fn ping(&self, runtime: &Handle, ctx: &egui::Context, profiles: &[Profile]) {
+        if self.is_looking() {
+            return;
+        }
+        self.look_again();
+        lock(&self.shared).by_hand = true;
+        self.ask(runtime, ctx, profiles);
+    }
+
+    /// Watching was switched on or off: ask again if it is on, and show
+    /// nothing if it is off.
+    pub fn switched(&self) {
+        self.look_again();
+        lock(&self.shared).by_hand = false;
+    }
+
+    fn look_again(&self) {
         for server in lock(&self.shared).servers.values_mut() {
             server.asked = false;
         }
+    }
+
+    /// Whether there are answers to show: servers are watched, or were
+    /// asked with the button.
+    pub fn is_shown(&self, watching: bool) -> bool {
+        watching || lock(&self.shared).by_hand
     }
 
     /// How long ago servers were last asked.
@@ -216,11 +254,13 @@ impl Fleet {
     }
 
     /// Every saved session, in the order of `profiles`. Without `watching`
-    /// nothing is known but which are open.
+    /// or a ping nothing is known but which are open.
     pub fn views(&self, profiles: &[Profile], open: &Open, watching: bool) -> Vec<View> {
         let shared = lock(&self.shared);
         let view = |(index, profile): (usize, &Profile)| {
-            let server = shared.servers.get(&profile.name).filter(|_| watching);
+            let server = shared.servers.get(&profile.name);
+            let server = server.filter(|s| s.target.as_ref() == Some(&profile.target));
+            let server = server.filter(|_| watching || shared.by_hand);
             let is_open = open.contains_key(&profile.name);
             let connection = open.get(&profile.name).and_then(Option::as_ref);
             let connected = connection.is_some_and(|connection| !connection.is_closed());
@@ -235,7 +275,7 @@ impl Fleet {
                 target: profile.target.clone(),
                 reach,
                 history: server.map(|s| s.history.iter().copied().collect()).unwrap_or_default(),
-                vitals: server.and_then(|s| s.vitals).filter(|_| is_open),
+                vitals: server.and_then(|s| s.vitals).filter(|_| is_open && watching),
                 open: is_open,
             }
         };
@@ -432,5 +472,36 @@ mod tests {
         fleet.look_again();
         look(&more);
         assert_eq!(answers(&more), [2, 2, 2]);
+    }
+
+    #[test]
+    fn a_ping_asks_once_without_watching() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let target = Target::Tcp { host: "127.0.0.1".into(), port, proxy: None };
+        let mut profiles = [Profile::new("up", "", target)];
+        let (fleet, open) = (Fleet::default(), Open::new());
+        let ctx = egui::Context::default();
+        assert!(!fleet.is_shown(false));
+        for times in 1..3 {
+            fleet.ping(runtime.handle(), &ctx, &profiles);
+            let start = Instant::now();
+            while fleet.is_looking() && start.elapsed() < Duration::from_secs(10) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let view = fleet.views(&profiles, &open, false).remove(0);
+            assert!(matches!(view.reach, Reach::Up(_)), "{:?}", view.reach);
+            assert_eq!(view.history.len(), times);
+        }
+        assert!(fleet.is_shown(false));
+        // An answer is not shown for a profile edited since.
+        let before = profiles[0].target.clone();
+        profiles[0].target = ssh("elsewhere", 22);
+        assert_eq!(fleet.views(&profiles, &open, false)[0].reach, Reach::Unknown);
+        profiles[0].target = before;
+        fleet.switched();
+        assert!(!fleet.is_shown(false));
+        assert_eq!(fleet.views(&profiles, &open, false)[0].reach, Reach::Unknown);
     }
 }

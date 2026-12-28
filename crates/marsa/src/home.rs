@@ -33,6 +33,8 @@ pub enum Pick {
     /// Open this serial device at 115200 baud.
     Serial(String),
     Import,
+    /// Ask every server once whether it answers.
+    Ping,
     /// Switch watching the servers on or off.
     Watch(bool),
     /// Open this address in the browser.
@@ -46,6 +48,14 @@ pub struct Home {
     pub machine: Machine,
     /// The USB serial adapters plugged in; `None` until first looked at.
     adapters: Option<Vec<PortInfo>>,
+}
+
+impl Home {
+    /// Ask every server once, and look for serial adapters again.
+    pub fn ping(&mut self, runtime: &Handle, ctx: &egui::Context, profiles: &[Profile]) {
+        self.fleet.ping(runtime, ctx, profiles);
+        self.adapters = None;
+    }
 }
 
 /// The widest the page's content grows, in points.
@@ -82,7 +92,10 @@ pub fn show(
         home.fleet.tick(runtime, &ctx, profiles, open);
     }
     // One turn each time servers are asked, then the radar rests.
-    let asked = home.fleet.asked_ago().filter(|_| watching).map(|ago| ago.as_secs_f32() / TURN);
+    let shown = home.fleet.is_shown(watching);
+    let ago = home.fleet.asked_ago().filter(|_| shown);
+    let state = RadarState { shown, looking: home.fleet.is_looking(), ago };
+    let asked = ago.map(|ago| ago.as_secs_f32() / TURN);
     let beam = asked.filter(|turn| *turn < 1.0).map(|turn| turn * TAU);
     let turning = beam.is_some() && ctx.input(|i| i.focused);
     ctx.request_repaint_after(if turning { FRAME } else { Duration::from_secs(1) });
@@ -99,12 +112,12 @@ pub fn show(
             ui.vertical(|ui| {
                 ui.set_width(width);
                 ui.add_space(18.0);
-                header(ui, home, &views, watching, &mut pick);
+                header(ui, &views, watching, shown, &mut pick);
                 attention(ui, &views, &reading, &mut pick);
                 ui.add_space(12.0);
                 let gap = 14.0;
                 if width < NARROW {
-                    radar(ui, egui::vec2(width, TOP_HEIGHT), &views, watching, beam, &mut pick);
+                    radar(ui, egui::vec2(width, TOP_HEIGHT), &views, state, beam, &mut pick);
                     ui.add_space(gap);
                     let size = egui::vec2(width, TOP_HEIGHT);
                     this_machine(ui, size, &home.machine, &reading, &mut pick);
@@ -113,7 +126,7 @@ pub fn show(
                         ui.spacing_mut().item_spacing.x = gap;
                         let left = (width * 0.44).clamp(380.0, 620.0);
                         let size = egui::vec2(left, TOP_HEIGHT);
-                        radar(ui, size, &views, watching, beam, &mut pick);
+                        radar(ui, size, &views, state, beam, &mut pick);
                         let right = egui::vec2(width - left - gap, TOP_HEIGHT);
                         this_machine(ui, right, &home.machine, &reading, &mut pick);
                     });
@@ -152,17 +165,11 @@ fn small() -> FontId {
 }
 
 /// The number of servers that answer, and the page's buttons.
-fn header(
-    ui: &mut egui::Ui,
-    home: &mut Home,
-    views: &[View],
-    watching: bool,
-    pick: &mut Option<Pick>,
-) {
+fn header(ui: &mut egui::Ui, views: &[View], watching: bool, shown: bool, pick: &mut Option<Pick>) {
     let accent = style::accent(ui.visuals());
     let weak = style::surfaces(ui.visuals().dark_mode).weak;
     let narrow = ui.available_width() < NARROW;
-    let counts = egui::RichText::new(summary(views, watching)).color(weak);
+    let counts = egui::RichText::new(summary(views, shown)).color(weak);
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new(icon::ANCHOR).size(26.0).color(accent));
         let host = gethostname::gethostname().to_string_lossy().into_owned();
@@ -182,18 +189,6 @@ fn header(
             if ui.button("Import...").on_hover_text(hint).clicked() {
                 *pick = Some(Pick::Import);
             }
-            if watching {
-                let looking = home.fleet.is_looking();
-                let hint = match home.fleet.asked_ago() {
-                    Some(ago) => format!("Last checked {} ago", uptime(ago)),
-                    None => "Not checked yet".to_owned(),
-                };
-                let look = style::icon_button(icon::ARROWS_CLOCKWISE, "Check now");
-                if ui.add_enabled(!looking, look).on_hover_text(hint).clicked() {
-                    home.fleet.look_again();
-                    home.adapters = None;
-                }
-            }
             let mut on = watching;
             let switch = ui.checkbox(&mut on, "Watch servers").on_hover_text(fleet::WATCH_HINT);
             if switch.changed() {
@@ -206,7 +201,7 @@ fn header(
     }
 }
 
-fn summary(views: &[View], watching: bool) -> String {
+fn summary(views: &[View], shown: bool) -> String {
     let servers = views.iter().filter(|view| view.is_remote()).count();
     let open = views.iter().filter(|view| view.open).count();
     let up = views.iter().filter(|view| matches!(view.reach, Reach::Up(_))).count();
@@ -215,7 +210,7 @@ fn summary(views: &[View], watching: bool) -> String {
         1 => "1 server".to_owned(),
         n => format!("{n} servers"),
     }];
-    if watching && up + down > 0 {
+    if shown && up + down > 0 {
         parts.push(format!("{up} answering"));
         if down > 0 {
             parts.push(format!("{down} not answering"));
@@ -364,12 +359,42 @@ fn go(view: &View) -> Pick {
     if view.open { Pick::GoTo(view.name.clone()) } else { Pick::Profile(view.index) }
 }
 
+/// What the radar knows of its servers.
+#[derive(Clone, Copy)]
+struct RadarState {
+    /// There are answers to show, or will be.
+    shown: bool,
+    /// Servers are being asked.
+    looking: bool,
+    /// How long ago they were last asked.
+    ago: Option<Duration>,
+}
+
+/// The button in the radar's corner that asks every server once.
+fn ping_button(ui: &mut egui::Ui, corner: Pos2, state: RadarState, pick: &mut Option<Pick>) {
+    let area = Rect::from_min_max(corner - egui::vec2(120.0, 0.0), corner + egui::vec2(0.0, 26.0));
+    let inner = egui::UiBuilder::new()
+        .max_rect(area)
+        .layout(egui::Layout::right_to_left(egui::Align::Center));
+    let ui = &mut ui.new_child(inner);
+    let last = match state.ago {
+        Some(ago) if ago.as_secs() < 60 => "Last asked just now.".to_owned(),
+        Some(ago) => format!("Last asked {} ago.", uptime(ago)),
+        None => "Not asked yet.".to_owned(),
+    };
+    let hint = format!("Connect once to each server's port and hang up (no login). {last}");
+    let button = style::icon_button(icon::ARROWS_CLOCKWISE, "Ping");
+    if ui.add_enabled(!state.looking, button).on_hover_text(hint).clicked() {
+        *pick = Some(Pick::Ping);
+    }
+}
+
 /// `beam`: the angle of the beam while it makes its turn.
 fn radar(
     ui: &mut egui::Ui,
     size: egui::Vec2,
     views: &[View],
-    watching: bool,
+    state: RadarState,
     beam: Option<f32>,
     pick: &mut Option<Pick>,
 ) {
@@ -460,7 +485,10 @@ fn radar(
         }
     }
 
-    if !watching || count == 0 {
+    if count > 0 {
+        ping_button(ui, egui::pos2(inside.right(), inside.top() - 26.0), state, pick);
+    }
+    if !state.shown || count == 0 {
         let words = match count {
             0 => "Save a server, and it shows up here.",
             _ => "See which of your servers answer, and how fast.",

@@ -4511,11 +4511,12 @@ impl App {
                     self.import = Some(ImportForm::new(Source::OpenSsh));
                 }
             }
+            Some(Pick::Ping) => {
+                self.home.ping(&self.runtime, ctx, &self.profiles);
+            }
             Some(Pick::Watch(on)) => {
                 self.appearance.watch_servers = on;
-                if on {
-                    self.home.fleet.look_again();
-                }
+                self.home.fleet.switched();
                 self.save_profiles();
             }
             Some(Pick::Browse(address)) => {
