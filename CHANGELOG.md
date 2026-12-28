@@ -7,6 +7,9 @@ All notable changes to Marsa are listed here. Versions follow
 
 - "All commands" closes when you press its button again or click anywhere else, such
   as the terminal; before, only running a command or Esc closed it.
+- The SFTP panel no longer misses a server reached with `ssh` inside a session when
+  Enter was pressed again while it connected, on a slow link, when the command was
+  pasted with its newline, or when it wrapped in a narrow pane.
 
 ## v0.3.0 (2026-12-28)
 

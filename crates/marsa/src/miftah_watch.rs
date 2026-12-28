@@ -67,6 +67,8 @@ pub struct View {
     /// A shell line can be at the cursor: not a full-screen program and not
     /// scrolled back.
     pub usable: bool,
+    /// The columns of the screen: a row this long goes on in the next one.
+    pub cols: usize,
 }
 
 impl View {
@@ -87,7 +89,24 @@ impl View {
             cursor_line,
             rows,
             usable,
+            cols: usize::from(screen.size().0),
         }
+    }
+
+    /// The shell line that starts at `row`, with the rows it wraps into, and
+    /// the last of those. `None` when the row is no longer near the cursor.
+    fn line_at(&self, row: u64) -> Option<(String, u64)> {
+        let mut rows = self.rows.iter().skip_while(|(n, _)| *n != row);
+        let (first_row, first) = rows.next()?;
+        let mut last = *first_row;
+        let mut line = first.clone();
+        let mut full = first.chars().count() >= self.cols;
+        while full && let Some((n, text)) = rows.next() {
+            line.push_str(text);
+            last = *n;
+            full = text.chars().count() >= self.cols;
+        }
+        Some((line, last))
     }
 
     /// The text of the rows after `row` up to the cursor's.
@@ -249,6 +268,9 @@ pub struct Watch {
     store: Arc<dyn SecretStore>,
     /// The shell line where Enter was last pressed, away from a prompt.
     ran: Option<Line>,
+    /// The row of the shell prompt seen last, until the command typed there
+    /// was run and read.
+    prompt_row: Option<u64>,
     /// Who the user became in this pane, from the shell prompts seen.
     trail: Trail,
     /// A shell prompt with nothing typed after it is at the cursor.
@@ -283,6 +305,7 @@ impl Watch {
             restore: true,
             store,
             ran: None,
+            prompt_row: None,
             trail: Trail::default(),
             at_prompt: false,
             arrived: false,
@@ -328,6 +351,7 @@ impl Watch {
         if self.filling.is_some() {
             return self.guard(view, now);
         }
+        self.read_command(view);
         let here = miftah::shell_prompt(&view.before_cursor).filter(|_| view.usable);
         let before = (self.at_prompt, self.trail.steps().len());
         self.at_prompt = here.is_some();
@@ -335,6 +359,7 @@ impl Watch {
             let via = self.ran.as_ref().map(|ran| ran.command.as_str());
             self.trail.observe(&here, via);
             self.arrived = true;
+            self.prompt_row = Some(view.cursor_row);
             if self.trail.steps().len() == 1 {
                 self.logins.clear();
             }
@@ -358,6 +383,30 @@ impl Watch {
             return self.rotation_step(view, now);
         }
         self.replay_step(view, now)
+    }
+
+    /// Read the command at the last shell prompt off its own row until the
+    /// cursor has left it. At the moment Enter is pressed the screen may not
+    /// show all of it yet (the echo is a round trip away), and a pasted
+    /// newline or a wrapped line is not seen there at all.
+    fn read_command(&mut self, view: &View) {
+        let Some(row) = self.prompt_row.filter(|_| view.usable) else { return };
+        let Some((text, last)) = view.line_at(row) else { return };
+        let line = miftah::line(&text);
+        let here = self.trail.steps().last().map(|step| &step.who);
+        if line.at.is_some() && line.at.as_ref() == here && !line.command.is_empty() {
+            self.ran = Some(line);
+        }
+        if view.cursor_row > last {
+            self.prompt_row = None;
+        }
+    }
+
+    /// Whether Enter on `text` answers the `ssh` run last (or was pressed
+    /// again while it connects): there is no shell prompt on the line.
+    fn answers_ssh(&self, text: &str, line: &Line) -> bool {
+        let ssh = self.ran.as_ref().is_some_and(|ran| SshCommand::parse(&ran.command).is_some());
+        ssh && line.at.is_none() && line.command == text.trim()
     }
 
     /// Walk the trail again: at the prompt of the step reached, type the
@@ -674,7 +723,10 @@ impl Watch {
             if miftah::ssh_question(&view.cursor_line) {
                 return None;
             }
-            self.ran = Some(miftah::line(&view.cursor_line));
+            let line = miftah::line(&view.cursor_line);
+            if !self.answers_ssh(&view.cursor_line, &line) {
+                self.ran = Some(line);
+            }
             trace!("Enter on {:?}: ran {:?}", view.cursor_line, self.ran);
             if self.notice.is_some() {
                 self.notice_lines += 1;
@@ -805,6 +857,7 @@ impl Watch {
     /// trail is kept, and with `restore` on it is walked again.
     pub fn reset(&mut self) {
         self.ran = None;
+        self.prompt_row = None;
         self.at = None;
         self.at_prompt = false;
         self.arrived = false;
@@ -838,6 +891,7 @@ mod tests {
             cursor_line,
             rows: lines.iter().enumerate().map(|(i, l)| (100 + i as u64, l.to_string())).collect(),
             usable: true,
+            cols: 80,
         }
     }
 
@@ -904,7 +958,8 @@ mod tests {
         // The host key question is answered, then a password typed by hand.
         watch.enter(&view(&["deploy@web1:~$ ssh -p 2222 ada@10.0.0.5"]), 1.0);
         watch.enter(&view(&["continue connecting (yes/no/[fingerprint])? yes"]), 2.0);
-        let prompt = view(&["deploy@web1:~$ ssh ada@10.0.0.5", "ada@10.0.0.5's password: "]);
+        let prompt =
+            view(&["deploy@web1:~$ ssh -p 2222 ada@10.0.0.5", "ada@10.0.0.5's password: "]);
         settle(&mut watch, &prompt);
         assert!(!watch.at_prompt());
         watch.typed("s3cret");
@@ -930,6 +985,101 @@ mod tests {
         assert!(hosts(&watch).is_empty() && watch.logins.is_empty());
         watch.reset();
         assert_eq!(watch.hops(), None, "after a reconnect it is not known");
+    }
+
+    /// A pane at `deploy@web1`'s prompt, and the hops it has at the end.
+    fn at_web1() -> Watch {
+        let mut watch = Watch::new(Arc::new(MemoryStore::new()), || {});
+        watch.update(&view(&["deploy@web1:~$ "]), &session(), 0.0);
+        watch
+    }
+
+    fn hop_hosts(watch: &Watch) -> Vec<String> {
+        watch.hops().unwrap().into_iter().map(|hop| hop.command.host).collect()
+    }
+
+    #[test]
+    fn enter_pressed_again_while_ssh_connects_keeps_the_hop() {
+        let mut watch = at_web1();
+        let typed = view(&["deploy@web1:~$ ssh db1"]);
+        watch.update(&typed, &session(), 1.0);
+        watch.enter(&typed, 1.0);
+        let waiting = view(&["deploy@web1:~$ ssh db1", ""]);
+        watch.update(&waiting, &session(), 1.1);
+        watch.enter(&waiting, 1.2);
+        // A key's passphrase is an answer to ssh too.
+        let asked = view(&["deploy@web1:~$ ssh db1", "", "Enter passphrase for key '/k': "]);
+        watch.update(&asked, &session(), 1.3);
+        watch.enter(&asked, 1.4);
+        let there = view(&["deploy@web1:~$ ssh db1", "", "", "Last login: today", "ada@db1:~$ "]);
+        watch.update(&there, &session(), 2.0);
+        assert_eq!(hop_hosts(&watch), ["db1"]);
+    }
+
+    #[test]
+    fn enter_pressed_before_the_echo_came_keeps_the_whole_command() {
+        for echoed in ["deploy@web1:~$ ", "deploy@web1:~$ ssh d"] {
+            let mut watch = at_web1();
+            watch.update(&view(&[echoed]), &session(), 1.0);
+            watch.enter(&view(&[echoed]), 1.0);
+            let sent = view(&["deploy@web1:~$ ssh db1", ""]);
+            watch.update(&sent, &session(), 1.1);
+            let there = view(&["deploy@web1:~$ ssh db1", "Last login: today", "ada@db1:~$ "]);
+            watch.update(&there, &session(), 2.0);
+            assert_eq!(hop_hosts(&watch), ["db1"], "echoed {echoed:?}");
+        }
+    }
+
+    #[test]
+    fn ssh_pasted_with_its_newline_is_a_hop() {
+        // No Enter key: the newline came with the text.
+        let mut watch = at_web1();
+        watch.update(&view(&["deploy@web1:~$ ssh db1", ""]), &session(), 1.0);
+        let there = view(&["deploy@web1:~$ ssh db1", "Last login: today", "ada@db1:~$ "]);
+        watch.update(&there, &session(), 2.0);
+        assert_eq!(hop_hosts(&watch), ["db1"]);
+    }
+
+    #[test]
+    fn ssh_wrapped_in_a_narrow_pane_is_a_hop() {
+        let narrow = |lines: &[&str]| View { cols: 20, ..view(lines) };
+        let mut watch = at_web1();
+        let typed = narrow(&["deploy@web1:~$ ssh -", "p 2222 ada@db1"]);
+        watch.update(&typed, &session(), 1.0);
+        watch.enter(&typed, 1.0);
+        let rows = ["deploy@web1:~$ ssh -", "p 2222 ada@db1", "Last login: today", "ada@db1:~$ "];
+        watch.update(&narrow(&rows), &session(), 2.0);
+        let hops = watch.hops().unwrap();
+        assert_eq!((hops[0].command.host.as_str(), hops[0].command.port), ("db1", Some(2222)));
+    }
+
+    #[test]
+    fn a_real_screen_gives_the_wrapped_command_and_the_scrolled_one() {
+        let mut screen = Terminal::new(20, 4, 100);
+        let mut watch = Watch::new(Arc::new(MemoryStore::new()), || {});
+        let steps = [
+            "one\r\ntwo\r\nthree\r\ndeploy@web1:~$ ",
+            "ssh -p 2222 ada@db1",
+            "\r\n",
+            "Last login: today\r\nada@db1:~$ ",
+        ];
+        for step in steps {
+            screen.feed(step.as_bytes());
+            watch.update(&View::of(&screen), &session(), 1.0);
+        }
+        let hops = watch.hops().unwrap();
+        assert_eq!((hops[0].command.host.as_str(), hops[0].command.port), ("db1", Some(2222)));
+    }
+
+    #[test]
+    fn a_command_after_ssh_failed_is_not_taken_for_ssh() {
+        let mut watch = at_web1();
+        watch.enter(&view(&["deploy@web1:~$ ssh db1"]), 1.0);
+        let failed = view(&["deploy@web1:~$ ssh db1", "ssh: no route", "deploy@web1:~$ "]);
+        watch.update(&failed, &session(), 2.0);
+        watch.enter(&view(&["deploy@web1:~$ sudo -i"]), 3.0);
+        watch.update(&view(&["deploy@web1:~$ sudo -i", "root@web1:~# "]), &session(), 4.0);
+        assert!(hop_hosts(&watch).is_empty());
     }
 
     #[test]
