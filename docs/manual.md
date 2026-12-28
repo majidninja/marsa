@@ -103,17 +103,19 @@ bar) with the session tree on the left. It shows:
 - **What needs attention**: servers that do not answer, and disks and memory more
   than 90% full.
 - **This computer**: processor (and each core), memory, the disk with your home
-  directory, the network, and the programs listening on a TCP port. "network"
-  beside a port means that it does not listen on this computer only. Click a port
-  to open it in the browser; right-click to copy its address or process number.
+  directory, the network, its IP addresses (click one to copy it; the button beside
+  them reads addresses and ports again at once), and the programs listening on a TCP
+  port. "network" beside a port means that it does not listen on this computer only.
+  Click a port to open it in the browser; right-click to copy its address or process number.
   Without administrator rights some systems list only your own programs.
-- **Sessions**: a card for each, with its last answers (taller is slower, red is
-  none) or, while a session to a Linux server is open, its processor, memory and
-  disk. USB serial adapters show above them when plugged in.
+- **Sessions**: a card for each, with its last answers if it was checked more than
+  once (taller is slower, red is none) or, while a session to a Linux server is open,
+  its processor, memory and disk. USB serial adapters show above them when plugged in.
 
 Watching the servers is off until you click "Start watching" (also in Settings ▸
-General). While the start page is shown, Marsa then connects to each server's port
-every 30 seconds and hangs up, without logging in; servers may log that. On servers
+General). Marsa then connects once to each server's port and hangs up, without
+logging in; servers may log that. It does so again only when you click "Check now",
+switch watching on again or restart Marsa. While the start page is shown, on servers
 with an open session it reads `/proc` and `df` every 5 seconds over the same
 connection; nothing is installed, and logins through a gateway are left alone.
 Servers behind a jump host or a proxy are not asked. To open a local shell instead

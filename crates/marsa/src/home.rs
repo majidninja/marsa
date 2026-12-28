@@ -15,7 +15,7 @@ use tokio::runtime::Handle;
 
 use crate::chrome;
 use crate::fleet::{self, Fleet, Open, Reach, View};
-use crate::machine::{self, Machine, Port, Reading};
+use crate::machine::{self, Address, Machine, Port, Reading};
 use crate::profile_form::Kind as FormKind;
 use crate::sftp_panel::human_size;
 use crate::style::{self, Kind, icon};
@@ -54,8 +54,8 @@ const PAGE_WIDTH: f32 = 1480.0;
 const TOP_HEIGHT: f32 = 400.0;
 /// Below this width the radar and the panel are above each other.
 const NARROW: f32 = 820.0;
-/// One turn of the radar's beam, in seconds.
-const TURN: f32 = 7.0;
+/// The one turn of the radar's beam when servers are asked, in seconds.
+const TURN: f32 = 4.0;
 /// Between two pictures while the beam turns.
 const FRAME: Duration = Duration::from_millis(33);
 /// More servers than this are named on the radar only under the pointer.
@@ -81,7 +81,10 @@ pub fn show(
     if watching {
         home.fleet.tick(runtime, &ctx, profiles, open);
     }
-    let turning = watching && !profiles.is_empty() && ctx.input(|i| i.focused);
+    // One turn each time servers are asked, then the radar rests.
+    let asked = home.fleet.asked_ago().filter(|_| watching).map(|ago| ago.as_secs_f32() / TURN);
+    let beam = asked.filter(|turn| *turn < 1.0).map(|turn| turn * TAU);
+    let turning = beam.is_some() && ctx.input(|i| i.focused);
     ctx.request_repaint_after(if turning { FRAME } else { Duration::from_secs(1) });
 
     let views = home.fleet.views(profiles, open, watching);
@@ -101,21 +104,23 @@ pub fn show(
                 ui.add_space(12.0);
                 let gap = 14.0;
                 if width < NARROW {
-                    radar(ui, egui::vec2(width, TOP_HEIGHT), &views, watching, &mut pick);
+                    radar(ui, egui::vec2(width, TOP_HEIGHT), &views, watching, beam, &mut pick);
                     ui.add_space(gap);
-                    this_machine(ui, egui::vec2(width, TOP_HEIGHT), &reading, &mut pick);
+                    let size = egui::vec2(width, TOP_HEIGHT);
+                    this_machine(ui, size, &home.machine, &reading, &mut pick);
                 } else {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = gap;
                         let left = (width * 0.44).clamp(380.0, 620.0);
-                        radar(ui, egui::vec2(left, TOP_HEIGHT), &views, watching, &mut pick);
+                        let size = egui::vec2(left, TOP_HEIGHT);
+                        radar(ui, size, &views, watching, beam, &mut pick);
                         let right = egui::vec2(width - left - gap, TOP_HEIGHT);
-                        this_machine(ui, right, &reading, &mut pick);
+                        this_machine(ui, right, &home.machine, &reading, &mut pick);
                     });
                 }
                 ui.add_space(20.0);
                 adapters(ui, home, &mut pick);
-                cards(ui, width, &views, watching, &mut pick);
+                cards(ui, width, &views, &mut pick);
                 ui.add_space(28.0);
             });
         });
@@ -179,8 +184,12 @@ fn header(
             }
             if watching {
                 let looking = home.fleet.is_looking();
+                let hint = match home.fleet.asked_ago() {
+                    Some(ago) => format!("Last checked {} ago", uptime(ago)),
+                    None => "Not checked yet".to_owned(),
+                };
                 let look = style::icon_button(icon::ARROWS_CLOCKWISE, "Check now");
-                if ui.add_enabled(!looking, look).clicked() {
+                if ui.add_enabled(!looking, look).on_hover_text(hint).clicked() {
                     home.fleet.look_again();
                     home.adapters = None;
                 }
@@ -355,11 +364,13 @@ fn go(view: &View) -> Pick {
     if view.open { Pick::GoTo(view.name.clone()) } else { Pick::Profile(view.index) }
 }
 
+/// `beam`: the angle of the beam while it makes its turn.
 fn radar(
     ui: &mut egui::Ui,
     size: egui::Vec2,
     views: &[View],
     watching: bool,
+    beam: Option<f32>,
     pick: &mut Option<Pick>,
 ) {
     let dark = ui.visuals().dark_mode;
@@ -385,8 +396,6 @@ fn radar(
         painter.line_segment([middle - out, middle + out], faint);
     }
 
-    let time = ui.input(|i| i.time);
-    let beam = watching.then(|| (time.rem_euclid(f64::from(TURN)) as f32 / TURN) * TAU);
     if let Some(beam) = beam {
         painter.add(sweep(middle, radius, beam, accent));
         let end = middle + egui::Vec2::angled(beam) * radius;
@@ -405,8 +414,9 @@ fn radar(
         let direction = egui::Vec2::angled(angle);
         let at = middle + direction * radius * far;
         let color = reach_color(&view.reach, dark);
-        // Lit as the beam passes, fading until it comes back.
-        let glow = beam.map_or(0.0, |beam| (-(beam - angle).rem_euclid(TAU) * 1.1).exp());
+        // Lit as the beam passes, then fading.
+        let passed = beam.map(|beam| beam - angle.rem_euclid(TAU)).filter(|by| *by >= 0.0);
+        let glow = passed.map_or(0.0, |by| (-by * 1.1).exp());
         let area = Rect::from_center_size(at, egui::Vec2::splat(20.0));
         let id = ui.id().with(("blip", view.index));
         let blip = ui.interact(area, id, Sense::click());
@@ -579,7 +589,13 @@ fn graph(
     painter.add(Shape::line(points, Stroke::new(1.5_f32, color)));
 }
 
-fn this_machine(ui: &mut egui::Ui, size: egui::Vec2, reading: &Reading, pick: &mut Option<Pick>) {
+fn this_machine(
+    ui: &mut egui::Ui,
+    size: egui::Vec2,
+    machine: &Machine,
+    reading: &Reading,
+    pick: &mut Option<Pick>,
+) {
     let dark = ui.visuals().dark_mode;
     let surfaces = style::surfaces(dark);
     let accent = style::accent(ui.visuals());
@@ -592,7 +608,7 @@ fn this_machine(ui: &mut egui::Ui, size: egui::Vec2, reading: &Reading, pick: &m
     let corner = egui::pos2(inside.right(), inside.top() - 22.0);
     painter.text(corner, Align2::RIGHT_TOP, up, small(), surfaces.weak);
 
-    // Left: the graphs. Right: the ports.
+    // Left: the graphs. Right: the addresses and the ports.
     let gap = 22.0;
     let left_width = ((inside.width() - gap) * 0.5).max(150.0);
     let left = Rect::from_min_size(inside.min, egui::vec2(left_width, inside.height()));
@@ -648,7 +664,78 @@ fn this_machine(ui: &mut egui::Ui, size: egui::Vec2, reading: &Reading, pick: &m
     let inner =
         egui::UiBuilder::new().max_rect(right).layout(egui::Layout::top_down(egui::Align::Min));
     // A child, so that the page goes on below the panel, not below the list.
-    port_list(&mut ui.new_child(inner), &reading.ports, pick);
+    let ui = &mut ui.new_child(inner);
+    address_list(ui, machine, &reading.addresses);
+    ui.add_space(8.0);
+    port_list(ui, &reading.ports, pick);
+}
+
+/// The IP addresses of this computer. A click copies one.
+fn address_list(ui: &mut egui::Ui, machine: &Machine, addresses: &[Address]) {
+    /// How long a row says that it was copied, in seconds.
+    const COPIED: f64 = 1.5;
+    let surfaces = style::surfaces(ui.visuals().dark_mode);
+    let accent = style::accent(ui.visuals());
+    ui.spacing_mut().interact_size.y = 16.0;
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new("IP addresses").size(13.0));
+        ui.weak(addresses.len().to_string());
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let refresh = egui::Button::new(icon::ARROWS_CLOCKWISE).small();
+            let refresh = ui.add(refresh).on_hover_text("Refresh the addresses and ports");
+            refresh.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Refresh addresses")
+            });
+            if refresh.clicked() {
+                machine.refresh();
+            }
+        });
+    });
+    if addresses.is_empty() {
+        ui.weak("Not connected to a network.");
+        return;
+    }
+    // Four rows; more scroll.
+    let list = egui::ScrollArea::vertical().id_salt("addresses").max_height(100.0);
+    list.auto_shrink([false, true]).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 1.0;
+        for address in addresses {
+            let ip = address.ip.to_string();
+            let size = egui::vec2(ui.available_width(), 24.0);
+            let (rect, row) = ui.allocate_exact_size(size, Sense::click());
+            row.widget_info(|| {
+                let name = format!("Address {ip}");
+                egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name)
+            });
+            let painter = ui.painter_at(rect);
+            if row.hovered() {
+                painter.rect_filled(rect, CornerRadius::same(5), surfaces.hover);
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            let now = ui.input(|i| i.time);
+            let copied = ui.id().with(("copied", &ip));
+            if row.clicked() {
+                ui.ctx().copy_text(ip.clone());
+                ui.data_mut(|data| data.insert_temp(copied, now));
+            }
+            let at = ui.data(|data| data.get_temp::<f64>(copied));
+            let (word, color) = match at {
+                Some(at) if now - at < COPIED => ("copied", accent),
+                _ => (address.interface.as_str(), surfaces.weak),
+            };
+            let end = egui::pos2(rect.right() - 6.0, rect.center().y);
+            let third = rect.width() / 3.0;
+            let drawn = line(&painter, end, Align2::RIGHT_CENTER, word, small(), color, third);
+            let from = egui::pos2(rect.left() + 6.0, rect.center().y);
+            let room = end.x - drawn.x - 8.0 - from.x;
+            let mono = FontId::monospace(12.5);
+            line(&painter, from, Align2::LEFT_CENTER, ip.as_str(), mono, accent, room);
+            row.on_hover_ui(|ui| {
+                ui.label(format!("{ip} on {}", address.interface));
+                ui.weak("Click: copy");
+            });
+        }
+    });
 }
 
 /// The programs listening on this computer. A click opens the port in the
@@ -756,7 +843,7 @@ fn adapters(ui: &mut egui::Ui, home: &mut Home, pick: &mut Option<Pick>) {
 }
 
 /// A card per saved session.
-fn cards(ui: &mut egui::Ui, width: f32, views: &[View], watching: bool, pick: &mut Option<Pick>) {
+fn cards(ui: &mut egui::Ui, width: f32, views: &[View], pick: &mut Option<Pick>) {
     if views.is_empty() {
         return;
     }
@@ -764,7 +851,7 @@ fn cards(ui: &mut egui::Ui, width: f32, views: &[View], watching: bool, pick: &m
     ui.add_space(4.0);
     let gap = 10.0;
     let columns = ((width + gap) / (250.0 + gap)).floor().max(1.0);
-    let tall = watching || views.iter().any(|view| view.open);
+    let tall = views.iter().any(|view| view.open || view.history.len() > 1);
     let size =
         egui::vec2((width - gap * (columns - 1.0)) / columns, if tall { 92.0 } else { 58.0 });
     ui.spacing_mut().item_spacing = egui::vec2(gap, gap);
@@ -846,7 +933,7 @@ fn card(ui: &mut egui::Ui, size: egui::Vec2, view: &View) -> egui::Response {
             let bar = Rect::from_min_size(at + egui::vec2(0.0, 17.0), egui::vec2(each, 5.0));
             gauge(&painter, bar, used, accent, surfaces.line);
         }
-    } else if !view.history.is_empty() {
+    } else if view.history.len() > 1 {
         answers(&painter, below, &view.history, dark);
     } else if view.open && below.height() > 10.0 {
         let at = below.left_center();

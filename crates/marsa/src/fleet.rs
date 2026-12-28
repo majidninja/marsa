@@ -14,14 +14,10 @@ use marsa_core::{Profile, Target};
 use tokio::runtime::Handle;
 
 /// What watching does, for the switch's tooltip.
-pub const WATCH_HINT: &str = "Every 30 seconds, while the start page is shown: connect to each \
-    server's port and hang up (no login). On Linux servers with an open session, also read \
+pub const WATCH_HINT: &str = "Connect once to each server's port and hang up (no login); again \
+    only with \"Check now\". While the start page is shown, on Linux servers with an open session, also read \
     load, memory and disk every 5 seconds over that session's connection.";
 
-/// Between two looks at every server. Servers log each connection, and
-/// OpenSSH holds back addresses that connect without logging in too often:
-/// not much shorter than this.
-const PROBE_EVERY: Duration = Duration::from_secs(30);
 /// Between two readings of a connected server.
 const VITALS_EVERY: Duration = Duration::from_secs(5);
 /// How long a reading may take.
@@ -47,6 +43,9 @@ pub enum Reach {
 struct Server {
     /// What was looked at: an edited profile starts again.
     target: Option<Target>,
+    /// It was asked, or is being asked, whether it answers: once is enough,
+    /// servers log each connection.
+    asked: bool,
     reach: Reach,
     /// Milliseconds, oldest first; `None` when there was no answer.
     history: VecDeque<Option<f32>>,
@@ -62,7 +61,8 @@ struct Server {
 struct Shared {
     servers: HashMap<String, Server>,
     probing: bool,
-    probed: Option<Instant>,
+    /// When servers were last asked.
+    started: Option<Instant>,
 }
 
 /// The sessions open in tabs, by profile name.
@@ -160,20 +160,25 @@ impl Fleet {
     pub fn tick(&self, runtime: &Handle, ctx: &egui::Context, profiles: &[Profile], open: &Open) {
         let mut shared = lock(&self.shared);
         shared.servers.retain(|name, _| profiles.iter().any(|p| &p.name == name));
-        let mut changed = false;
         for profile in profiles {
             let server = shared.servers.entry(profile.name.clone()).or_default();
             if server.target.as_ref() != Some(&profile.target) {
                 *server = Server { target: Some(profile.target.clone()), ..Server::default() };
-                changed |= address(&profile.target).is_some();
             }
         }
-        let due = changed || shared.probed.is_none_or(|at| at.elapsed() >= PROBE_EVERY);
-        if due && !shared.probing {
-            shared.probing = true;
-            let targets = profiles.iter().filter(|p| address(&p.target).is_some());
-            let targets = targets.map(|p| (p.name.clone(), p.target.clone())).collect();
-            runtime.spawn(probe_all(self.shared.clone(), targets, ctx.clone()));
+        if !shared.probing {
+            let mut targets = Vec::new();
+            for profile in profiles.iter().filter(|p| address(&p.target).is_some()) {
+                let Some(server) = shared.servers.get_mut(&profile.name) else { continue };
+                if !server.asked {
+                    server.asked = true;
+                    targets.push((profile.name.clone(), profile.target.clone()));
+                }
+            }
+            if !targets.is_empty() {
+                (shared.probing, shared.started) = (true, Some(Instant::now()));
+                runtime.spawn(probe_all(self.shared.clone(), targets, ctx.clone()));
+            }
         }
         for profile in profiles {
             let Some(Some(connection)) = open.get(&profile.name) else { continue };
@@ -194,9 +199,16 @@ impl Fleet {
         }
     }
 
-    /// Look at every server again at the next frame.
+    /// Ask every server again at the next frame.
     pub fn look_again(&self) {
-        lock(&self.shared).probed = None;
+        for server in lock(&self.shared).servers.values_mut() {
+            server.asked = false;
+        }
+    }
+
+    /// How long ago servers were last asked.
+    pub fn asked_ago(&self) -> Option<Duration> {
+        lock(&self.shared).started.map(|at| at.elapsed())
     }
 
     pub fn is_looking(&self) -> bool {
@@ -210,11 +222,18 @@ impl Fleet {
         let view = |(index, profile): (usize, &Profile)| {
             let server = shared.servers.get(&profile.name).filter(|_| watching);
             let is_open = open.contains_key(&profile.name);
+            let connection = open.get(&profile.name).and_then(Option::as_ref);
+            let connected = connection.is_some_and(|connection| !connection.is_closed());
+            let mut reach = server.map(|s| s.reach.clone()).unwrap_or_default();
+            // It did not answer when asked, but does by now.
+            if connected && matches!(reach, Reach::Down(_)) {
+                reach = Reach::Unknown;
+            }
             View {
                 index,
                 name: profile.name.clone(),
                 target: profile.target.clone(),
-                reach: server.map(|s| s.reach.clone()).unwrap_or_default(),
+                reach,
                 history: server.map(|s| s.history.iter().copied().collect()).unwrap_or_default(),
                 vitals: server.and_then(|s| s.vitals).filter(|_| is_open),
                 open: is_open,
@@ -227,7 +246,7 @@ impl Fleet {
     #[cfg(test)]
     pub fn pretend(&self, profile: &Profile, history: &[Option<f32>], vitals: Option<&str>) {
         let mut shared = lock(&self.shared);
-        shared.probed = Some(Instant::now());
+        shared.started = Some(Instant::now());
         let reach = match history.last() {
             Some(Some(ms)) => Reach::Up(*ms),
             Some(None) => Reach::Down("no answer".into()),
@@ -236,6 +255,7 @@ impl Fleet {
         let vitals = vitals.and_then(Vitals::parse).map(|vitals| (vitals, vitals.cpu(None)));
         let server = Server {
             target: Some(profile.target.clone()),
+            asked: true,
             reach,
             history: history.iter().copied().collect(),
             vitals,
@@ -245,7 +265,7 @@ impl Fleet {
     }
 }
 
-/// Look at every server at once; profiles with the same address share one
+/// Ask all `targets` at once; profiles with the same address share one
 /// connection.
 async fn probe_all(shared: Arc<Mutex<Shared>>, targets: Vec<(String, Target)>, ctx: egui::Context) {
     let text = match ssh_config::default_path() {
@@ -274,8 +294,7 @@ async fn probe_all(shared: Arc<Mutex<Shared>>, targets: Vec<(String, Target)>, c
         });
     }
     while running.join_next().await.is_some() {}
-    let mut shared = lock(&shared);
-    (shared.probing, shared.probed) = (false, Some(Instant::now()));
+    lock(&shared).probing = false;
 }
 
 /// Keep a result, unless the profile was changed or deleted meanwhile.
@@ -386,15 +405,32 @@ mod tests {
         let tcp = |port| Target::Tcp { host: "127.0.0.1".into(), port, proxy: None };
         let profiles = [Profile::new("up", "", tcp(up)), Profile::new("down", "", tcp(down))];
         let (fleet, open) = (Fleet::default(), Open::new());
-        fleet.tick(runtime.handle(), &egui::Context::default(), &profiles, &open);
-        let start = Instant::now();
-        while fleet.is_looking() && start.elapsed() < Duration::from_secs(10) {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        let ctx = egui::Context::default();
+        let look = |profiles: &[Profile]| {
+            fleet.tick(runtime.handle(), &ctx, profiles, &open);
+            let start = Instant::now();
+            while fleet.is_looking() && start.elapsed() < Duration::from_secs(10) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        let answers = |profiles: &[Profile]| -> Vec<usize> {
+            fleet.views(profiles, &open, true).iter().map(|view| view.history.len()).collect()
+        };
+        look(&profiles);
         let views = fleet.views(&profiles, &open, true);
         assert!(matches!(views[0].reach, Reach::Up(_)), "{:?}", views[0].reach);
         assert!(matches!(views[1].reach, Reach::Down(_)), "{:?}", views[1].reach);
         // Switched off, nothing is claimed.
         assert_eq!(fleet.views(&profiles, &open, false)[0].reach, Reach::Unknown);
+        // Each is asked once; a new one does not have the others asked again.
+        look(&profiles);
+        assert_eq!(answers(&profiles), [1, 1]);
+        let [first, second] = profiles;
+        let more = [first, second, Profile::new("new", "", tcp(up))];
+        look(&more);
+        assert_eq!(answers(&more), [1, 1, 1]);
+        fleet.look_again();
+        look(&more);
+        assert_eq!(answers(&more), [2, 2, 2]);
     }
 }

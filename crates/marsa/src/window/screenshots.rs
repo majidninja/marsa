@@ -45,7 +45,7 @@ fn save(harness: &mut Harness<'_, App>, dir: &Path, name: &str) {
 #[test]
 #[ignore = "draws the window on a GPU; run by scripts/screenshots.sh"]
 fn home_page_watching_screenshots() {
-    use crate::machine::{Port, Reading};
+    use crate::machine::{Address, Port, Reading};
     use marsa_core::Profile;
 
     let Some(dir) = std::env::var_os("MARSA_SCREENSHOTS").map(PathBuf::from) else { return };
@@ -92,7 +92,16 @@ fn home_page_watching_screenshots() {
         let (program, pid) = (program.to_owned(), 4000 + u32::from(port));
         Port { port, program, pid, exposed }
     };
+    let address = |interface: &str, ip: &str| {
+        let ip = ip.parse().expect("an address");
+        Address { ip, interface: interface.to_owned() }
+    };
     app.home.machine.pretend(Reading {
+        addresses: vec![
+            address("eth0", "192.168.1.20"),
+            address("tun0", "10.8.0.6"),
+            address("eth0", "2001:db8:42:7:9c1e:5aff:fe3b:1d20"),
+        ],
         cores: (0..16).map(|n| wave(n * 3, 2.0) * 0.9).collect(),
         cpu: (0..60).map(|n| 0.15 + 0.5 * wave(n, 6.0) * wave(n, 2.3)).collect(),
         memory: (19 << 30, 32 << 30),
@@ -140,6 +149,10 @@ fn home_page_watching_screenshots() {
     harness.set_size(egui::vec2(1000.0, 1250.0));
     settle(&mut harness);
     save(&mut harness, &dir, "01f-home-narrow");
+    harness.get_by_label("Address 10.8.0.6").click();
+    // It says "copied" for a moment only.
+    harness.run_steps(3);
+    save(&mut harness, &dir, "01g-home-address");
 }
 
 #[test]

@@ -4513,6 +4513,9 @@ impl App {
             }
             Some(Pick::Watch(on)) => {
                 self.appearance.watch_servers = on;
+                if on {
+                    self.home.fleet.look_again();
+                }
                 self.save_profiles();
             }
             Some(Pick::Browse(address)) => {
