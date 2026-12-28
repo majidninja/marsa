@@ -93,7 +93,7 @@ fn part(frame: &Frame, area: Area) -> egui::ColorImage {
     for row in area.y..area.y + area.h {
         let at = (row * frame.width + area.x) * 4;
         let line = &frame.pixels[at..at + area.w * 4];
-        pixels.extend(line.chunks_exact(4).map(|p| Color32::from_rgb(p[0], p[1], p[2])));
+        pixels.extend(line.as_chunks::<4>().0.iter().map(|p| Color32::from_rgb(p[0], p[1], p[2])));
     }
     egui::ColorImage::new([area.w, area.h], pixels)
 }

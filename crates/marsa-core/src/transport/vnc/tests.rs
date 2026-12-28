@@ -226,6 +226,6 @@ async fn a_real_server_shows_its_screen() {
     .await;
     // Let the new picture come, then see that it is not all black.
     tokio::time::sleep(Duration::from_secs(1)).await;
-    let bright = desktop.frame().pixels.chunks_exact(4).filter(|p| p[0] > 40).count();
+    let bright = desktop.frame().pixels.as_chunks::<4>().0.iter().filter(|p| p[0] > 40).count();
     assert!(bright > 100, "{bright} bright pixels");
 }

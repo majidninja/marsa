@@ -1038,7 +1038,7 @@ mod tests {
             }
             let frame = desktop.frame();
             resized |= frame.width == 900;
-            let bright = frame.pixels.chunks_exact(4).filter(|p| p[0] > 40).count();
+            let bright = frame.pixels.as_chunks::<4>().0.iter().filter(|p| p[0] > 40).count();
             if resized && bright > 1000 {
                 eprintln!("{} x {}, {bright} bright", frame.width, frame.height);
                 return;

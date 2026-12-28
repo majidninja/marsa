@@ -1967,7 +1967,7 @@ fn remote_desktops() {
     let lit = |app: &App| {
         desktop(app).is_some_and(|desktop| {
             let frame = desktop.frame();
-            frame.pixels.chunks_exact(4).filter(|p| p[0] > 200).count() > 2000
+            frame.pixels.as_chunks::<4>().0.iter().filter(|p| p[0] > 200).count() > 2000
         })
     };
     let answer = |harness: &mut Harness<'_, App>, wrong_first: bool| {

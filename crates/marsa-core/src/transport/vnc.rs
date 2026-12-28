@@ -177,7 +177,7 @@ fn answer(challenge: [u8; 16], password: &str) -> [u8; 16] {
     }
     let des = Des::new(&key.into());
     let mut out = challenge;
-    for block in out.chunks_exact_mut(8) {
+    for block in out.as_chunks_mut::<8>().0 {
         let mut one = [0; 8];
         one.copy_from_slice(block);
         let mut one = one.into();
@@ -391,7 +391,7 @@ impl<R: AsyncRead + Unpin> Reader<R> {
                 for row in 0..area.h {
                     let mut line = vec![0; area.w * 4];
                     self.wire.read_exact(&mut line).await?;
-                    line.chunks_exact_mut(4).for_each(|pixel| pixel[3] = 255);
+                    line.as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| pixel[3] = 255);
                     let place = Area::new(area.x, area.y + row, area.w, 1);
                     self.desktop.frame().put(place, &line);
                 }
@@ -426,7 +426,7 @@ impl<R: AsyncRead + Unpin> Reader<R> {
         let mut pixels = read_bytes(&mut self.wire, area.w * area.h * 4).await?;
         let stride = area.w.div_ceil(8);
         let mask = read_bytes(&mut self.wire, stride * area.h).await?;
-        for (at, pixel) in pixels.chunks_exact_mut(4).enumerate() {
+        for (at, pixel) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let (x, y) = (at % area.w, at / area.w);
             let seen = mask[y * stride + x / 8] & (0x80 >> (x % 8)) != 0;
             pixel[3] = if seen { 255 } else { 0 };
@@ -445,7 +445,7 @@ impl<R: AsyncRead + Unpin> Reader<R> {
                 let kind = self.wire.read_u8().await?;
                 if kind & 1 != 0 {
                     let mut tile = read_bytes(&mut self.wire, w * h * 4).await?;
-                    tile.chunks_exact_mut(4).for_each(|pixel| pixel[3] = 255);
+                    tile.as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| pixel[3] = 255);
                     self.desktop.frame().put(place, &tile);
                     continue;
                 }
@@ -545,7 +545,7 @@ fn zrle(frame: &mut Frame, area: Area, mut data: &[u8]) -> Result<()> {
             let mut tile: Vec<u8> = Vec::with_capacity(w * h * 4);
             match kind {
                 0 => {
-                    for rgb in take(&mut data, w * h * 3)?.chunks_exact(3) {
+                    for rgb in take(&mut data, w * h * 3)?.as_chunks::<3>().0 {
                         tile.extend([rgb[0], rgb[1], rgb[2], 255]);
                     }
                 }

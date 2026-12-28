@@ -111,7 +111,7 @@ impl Frame {
             let at = (row * self.width + area.x) * 4;
             let line = &mut self.pixels[at..at + area.w * 4];
             line.copy_from_slice(&picture[at..at + area.w * 4]);
-            line.chunks_exact_mut(4).for_each(|pixel| pixel[3] = 255);
+            line.as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| pixel[3] = 255);
         }
         self.touch(area);
     }
