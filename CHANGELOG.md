@@ -3,7 +3,7 @@
 All notable changes to Marsa are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## v0.4.1 (2026-12-29)
 
 Security: the findings of a review of the code. Update if you connect to servers
 you do not fully trust, or import files from other people.
