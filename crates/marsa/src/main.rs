@@ -91,6 +91,8 @@ Usage:
             [-D [bind:]port]        with local, remote, SOCKS5 forwards
             [-J host1,host2|none]   through jump hosts (instead of ProxyJump)
             [-X]                    forwarding X11 to this machine's DISPLAY
+  marsa mosh [user@]host[:port]     the same over Mosh, which stays through sleep and
+                                    bad networks (needs mosh-server on the server)
   marsa keygen [-f file]            make an SSH key, post-quantum unless -t says
             [-t mldsa44-ed25519|ed25519] [-C comment] [--no-passphrase]
   marsa scp <from> <to>             copy one file to or from a server; the remote
@@ -171,7 +173,8 @@ async fn run_command(args: &[String]) -> ExitCode {
             ExitCode::SUCCESS
         }
         ["shell", command @ ..] => run_shell(command).await,
-        ["ssh", rest @ ..] => {
+        [command @ ("ssh" | "mosh"), rest @ ..] => {
+            let command = *command;
             let args = match ssh::parse_args(rest) {
                 Ok(parsed) => parsed,
                 Err(message) => {
@@ -188,6 +191,7 @@ async fn run_command(args: &[String]) -> ExitCode {
                 key: args.key,
                 default_keys: true,
                 post_quantum_only: false,
+                mosh: command == "mosh",
             };
             run_ssh(&args.target, &route, None, keepalive, &args.specs).await
         }
@@ -430,7 +434,18 @@ async fn run_profile(name: &str) -> ExitCode {
         }
     }
     match &profile.target {
-        Target::Ssh { host, port, user, tunnels, jump, proxy, key, post_quantum_only, .. } => {
+        Target::Ssh {
+            host,
+            port,
+            user,
+            tunnels,
+            jump,
+            proxy,
+            key,
+            post_quantum_only,
+            mosh,
+            ..
+        } => {
             let target = ssh::profile_target(host, *port, user.as_deref());
             let keepalive = profile.target.keepalive();
             let (jump, proxy, key) = (jump.clone(), proxy.clone(), key.clone());
@@ -441,6 +456,7 @@ async fn run_profile(name: &str) -> ExitCode {
                 key,
                 default_keys: false,
                 post_quantum_only: *post_quantum_only,
+                mosh: *mosh,
             };
             run_ssh(&target, &route, Some(name), keepalive, tunnels).await
         }
@@ -469,7 +485,7 @@ async fn run_ssh(
     let size = console::size().filter(|_| interactive).unwrap_or(console::DEFAULT_SIZE);
     // Raw mode starts only after the questions (host key, password) are over.
     let ask = &saved::Console;
-    let opened = if specs.is_empty() {
+    let opened = if specs.is_empty() && !route.mosh {
         let session = ssh::connect(target, route, profile, keepalive, size, ask).await;
         session.map(|s| (s, ssh::Tunnels::default()))
     } else {

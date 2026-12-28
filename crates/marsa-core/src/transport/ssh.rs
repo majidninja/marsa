@@ -7,6 +7,7 @@ pub use security::Security;
 
 use std::collections::HashMap;
 use std::future::Future;
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
@@ -482,6 +483,9 @@ pub struct Connection {
     x11: Option<x11::Forwarding>,
     ended: Ended,
     security: security::Shared,
+    /// The server's addresses by its name; empty when it is reached through
+    /// another one.
+    addresses: Vec<IpAddr>,
 }
 
 /// Connect and authenticate like [`connect`], without opening a channel yet.
@@ -489,13 +493,24 @@ pub async fn open(options: SshOptions) -> Result<Connection> {
     let remote_forwards = RemoteForwards::default();
     let (ended, security) = (Ended::default(), security::Shared::default());
     let handle = Arc::new(login(&options, &remote_forwards, &ended, &security).await?);
-    Ok(Connection { handle, remote_forwards, x11: options.x11, ended, security })
+    let mut addresses = Vec::new();
+    if options.jump.is_none() && options.via.is_none() && options.proxy.is_none() {
+        let found = tokio::net::lookup_host((options.host.as_str(), options.port)).await;
+        addresses.extend(found.into_iter().flatten().map(|address| address.ip()));
+    }
+    Ok(Connection { handle, remote_forwards, x11: options.x11, ended, security, addresses })
 }
 
 impl Connection {
     /// What the connection is protected with.
     pub fn security(&self) -> Security {
         self.security.get()
+    }
+
+    /// The server's addresses as seen from here, the likeliest first; empty
+    /// when it is reached through another server or a proxy.
+    pub fn addresses(&self) -> &[IpAddr] {
+        &self.addresses
     }
 
     /// Whether the connection has ended, from either side.

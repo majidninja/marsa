@@ -43,6 +43,7 @@ the commit message.
 | Async runtime | `tokio` | Required by the SSH stack; mature on all three platforms. |
 | SSH | `russh` | Pure Rust: no OpenSSL or libssh to ship or cross-compile. |
 | SFTP | `russh-sftp` | Runs over a `russh` channel. |
+| Mosh | own code (`transport::mosh`) with `ocb3` + `aes` (AES-128-OCB) and `miniz_oxide` (zlib) | The protocol is small once SSH does the login. A server screen that does not start at the one shown is left unacknowledged instead of being kept beside it, so no second terminal grid is needed. Pure Rust on all three platforms. |
 | SCP | own code over an SSH exec channel | The protocol is small. |
 | Serial | `tokio-serial` (`serialport`) | Works on Linux, Windows, macOS. |
 | Local shell | `portable-pty` | ConPTY on Windows, openpty elsewhere. |

@@ -5,6 +5,10 @@ All notable changes to Marsa are listed here. Versions follow
 
 ## Unreleased
 
+- Mosh: tick "Run the shell over Mosh" in an SSH session, or use `mosh user@host` in
+  quick connect and `marsa mosh` on the command line. The shell stays through sleep, a
+  new network and lost packets; files and tunnels keep using SSH. The server needs the
+  `mosh` package.
 - "All commands" closes when you press its button again or click anywhere else, such
   as the terminal; before, only running a command or Esc closed it.
 - The SFTP panel no longer misses a server reached with `ssh` inside a session when

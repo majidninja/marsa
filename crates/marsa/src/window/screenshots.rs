@@ -1816,6 +1816,93 @@ fn post_quantum() {
     save(&mut harness, &dir, "38d-post-quantum-session");
 }
 
+/// Mosh in the form and, with `MARSA_SSHD=user@port`, `MARSA_SSHD_KEY` and
+/// a `mosh-server` there (`MARSA_SSHD_MOSH=1`), a shell that waits out a
+/// server that is silent, with its files over SSH beside it.
+#[test]
+#[ignore = "draws the window on a GPU; run by scripts/screenshots.sh"]
+fn mosh_sessions() {
+    let Some(dir) = std::env::var_os("MARSA_SCREENSHOTS").map(PathBuf::from) else { return };
+    let runtime = tokio::runtime::Runtime::new().expect("start tokio");
+    let handle = runtime.handle().clone();
+    let mut harness = Harness::builder()
+        .with_size(SIZE)
+        .wgpu()
+        .build_eframe(|cc| App::create(cc, handle).expect("start the app"));
+    harness.state_mut().profiles_error = Some("not written by tests".into());
+    let mut form = crate::profile_form::Form::new("");
+    form.page = crate::profile_form::Page::Connection;
+    harness.state_mut().form = Some((form, None));
+    settle(&mut harness);
+    harness.get_by_label("Run the shell over Mosh").click();
+    settle(&mut harness);
+    assert!(harness.state().form.as_ref().unwrap().0.mosh);
+    save(&mut harness, &dir, "39-mosh-form");
+    harness.state_mut().form = None;
+
+    if std::env::var_os("MARSA_SSHD_MOSH").is_none() {
+        return;
+    }
+    let place = std::env::var("MARSA_SSHD").unwrap();
+    let (user, port) = place.split_once('@').unwrap();
+    let mut target = Target::ssh("127.0.0.1", port.parse().unwrap(), Some(user.into()));
+    if let Target::Ssh { key, mosh, .. } = &mut target {
+        *key = Some(std::env::var("MARSA_SSHD_KEY").unwrap());
+        *mosh = true;
+    }
+    let ctx = harness.ctx.clone();
+    harness.state_mut().open(&ctx, Origin::Quick { text: "mosh".into(), target }, Place::NewTab);
+    // Until `done`, at most `seconds`.
+    let wait = |harness: &mut Harness<'_, App>, seconds: u64, done: &dyn Fn(&App) -> bool| {
+        let end = std::time::Instant::now() + Duration::from_secs(seconds);
+        while !done(harness.state()) {
+            assert!(std::time::Instant::now() < end, "never came");
+            harness.step();
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let term =
+        |app: &App| app.tabs.current().and_then(|tab| tab.item.focused()).map(|term| term.id);
+    let text = |app: &App| {
+        let term = app.tabs.current().and_then(|tab| tab.item.focused());
+        term.map(|term| term.pane.with_screen(|screen| screen.text())).unwrap_or_default()
+    };
+    let silent = |app: &App| {
+        let term = app.tabs.current().and_then(|tab| tab.item.focused());
+        term.and_then(|term| term.tunnels.mosh.as_ref()).unwrap().silent_for()
+    };
+    wait(&mut harness, 15, &|app| text(app).contains('$'));
+    self::term(&mut harness).pane.send("echo pid=$PPID=; seq 5\r");
+    wait(&mut harness, 5, &|app| text(app).contains("\n5"));
+    settle(&mut harness);
+    save(&mut harness, &dir, "39b-mosh-session");
+    let id = term(harness.state()).unwrap();
+    let files = |app: &App| app.sftp.get(&id).is_some_and(|hosts| hosts.shown().is_ready());
+    wait(&mut harness, 10, &files);
+
+    let shown = text(harness.state());
+    let pid = shown.split("pid=").nth(2).and_then(|rest| rest.split('=').next()).unwrap();
+    let signal = |name: &str| {
+        let sent = std::process::Command::new("kill").args([name, pid]).status().unwrap();
+        assert!(sent.success());
+    };
+    // Longer than it takes to try another local port.
+    signal("-STOP");
+    wait(&mut harness, 20, &|app| silent(app) > Duration::from_secs(12));
+    self::term(&mut harness).pane.send("echo back$((40+2))\r");
+    settle(&mut harness);
+    save(&mut harness, &dir, "39c-mosh-silent");
+    signal("-CONT");
+    wait(&mut harness, 10, &|app| text(app).contains("back42"));
+    assert_eq!(text(harness.state()).matches("back42").count(), 1, "run once");
+    self::term(&mut harness).pane.send("exit\r");
+    let closed = |app: &App| {
+        let term = app.tabs.current().and_then(|tab| tab.item.focused());
+        term.is_none_or(|term| term.id != id || term.pane.closed().is_some())
+    };
+    wait(&mut harness, 5, &closed);
+}
+
 /// The lock hides everything, lets nothing through to the shell, and goes
 /// away with the right password only.
 #[test]

@@ -126,6 +126,8 @@ pub struct Form {
     pub key: String,
     /// SSH: refuse a server without a post-quantum key exchange.
     pub post_quantum_only: bool,
+    /// SSH: run the shell over Mosh.
+    pub mosh: bool,
     pub device: String,
     pub baud: String,
     pub program: String,
@@ -159,6 +161,7 @@ impl Form {
             use_key: false,
             key: String::new(),
             post_quantum_only: false,
+            mosh: false,
             device: String::new(),
             baud: String::new(),
             program: String::new(),
@@ -190,8 +193,10 @@ impl Form {
                 proxy,
                 key,
                 post_quantum_only,
+                mosh,
             } => {
                 form.post_quantum_only = *post_quantum_only;
+                form.mosh = *mosh;
                 form.kind = Kind::Ssh;
                 form.use_key = key.is_some();
                 form.key = key.clone().unwrap_or_default();
@@ -303,6 +308,7 @@ impl Form {
                     proxy,
                     key,
                     post_quantum_only: self.post_quantum_only,
+                    mosh: self.mosh,
                 }
             }
             Kind::Telnet => Target::Telnet {
@@ -352,7 +358,10 @@ impl Form {
                 !self.reconnect
                     || self.kind.uses_host() && filled(&self.proxy)
                     || ssh
-                        && (self.post_quantum_only || filled(&self.jump) || filled(&self.keepalive))
+                        && (self.mosh
+                            || self.post_quantum_only
+                            || filled(&self.jump)
+                            || filled(&self.keepalive))
             }
             Page::Forwarding => ssh && (self.x11 || filled(&self.tunnels)),
             Page::Terminal => self.log.is_some() || self.line_ending != LineEnding::Cr,
@@ -536,6 +545,7 @@ mod tests {
             proxy,
             key,
             post_quantum_only: port != 22,
+            mosh: port != 22,
         };
         let mut profile = Profile::new(name, "prod/web", target);
         profile.reconnect = port == 22;

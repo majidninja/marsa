@@ -4108,6 +4108,12 @@ impl App {
                             ui.separator();
                             chrome::security_label(ui, &connection.security());
                         }
+                        if let Some(link) = term.tunnels.mosh.as_ref()
+                            && term.pane.closed().is_none()
+                        {
+                            ui.separator();
+                            chrome::mosh_label(ui, link);
+                        }
                         // Miftah's trail: who the user became in this pane.
                         if let Some(trail) = term.miftah.trail().text() {
                             ui.separator();
@@ -5438,6 +5444,7 @@ mod tests {
             key: None,
             default_keys: false,
             post_quantum_only: true,
+            mosh: false,
         };
         let expected = SftpSource { target, route, profile: Some("db".into()) };
         let quick = Origin::Quick { text: "ssh me@h".into(), target: ssh };

@@ -212,6 +212,10 @@ pub enum Target {
         /// that files and tunnels of the session keep to it as well.
         #[serde(default, skip_serializing_if = "is_false")]
         post_quantum_only: bool,
+        /// Run the shell over Mosh (UDP): SSH logs in and starts
+        /// `mosh-server` there.
+        #[serde(default, skip_serializing_if = "is_false")]
+        mosh: bool,
     },
     Tcp {
         host: String,
@@ -255,6 +259,7 @@ impl Target {
             proxy: None,
             key: None,
             post_quantum_only: false,
+            mosh: false,
         }
     }
 
@@ -604,6 +609,7 @@ log = "text"
                 proxy: None,
                 key: None,
                 post_quantum_only: false,
+                mosh: false,
             }
         );
         assert_eq!(file.profiles[0].target.keepalive(), Some(Duration::from_secs(30)));
@@ -821,6 +827,18 @@ password = true
         assert_eq!(plain.profiles[0].line_ending, LineEnding::Cr);
         assert!(!plain.to_toml().contains("line_ending"));
         assert!(ProfileFile::parse(&text.replace("crlf", "lfcr")).is_err());
+    }
+
+    #[test]
+    fn mosh_round_trips_and_defaults_to_off() {
+        let plain = "[[profile]]\nname = \"a\"\nprotocol = \"ssh\"\nhost = \"h\"\n";
+        let mosh = |text: &str| {
+            let file = ProfileFile::parse(text).unwrap();
+            let on = matches!(file.profiles[0].target, Target::Ssh { mosh: true, .. });
+            (on, file.to_toml().contains("mosh"))
+        };
+        assert_eq!(mosh(plain), (false, false));
+        assert_eq!(mosh(&format!("{plain}mosh = true\n")), (true, true));
     }
 
     #[test]

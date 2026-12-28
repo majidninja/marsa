@@ -56,6 +56,7 @@ session in the terminal you started it from:
 |---------|--------------|
 | `marsa shell [program [args...]]` | The local shell (or a program) in a pseudo-terminal |
 | `marsa ssh [user@]host[:port]` | An SSH session; reads `~/.ssh/config` |
+| `marsa mosh [user@]host[:port]` | The same over [Mosh](#mosh), with the options of `ssh` |
 | `marsa keygen` | Makes an SSH key, post-quantum unless told otherwise (see [Post-quantum SSH](#post-quantum-ssh)) |
 | `marsa scp <from> <to>` | Copies one file; the remote side is `[user@]host[:port]:path` |
 | `marsa serial <device> [baud]` | A serial port, 8N1, 9600 baud unless given |
@@ -318,7 +319,7 @@ password as usual), says how it went and how long it took, and closes. Drag a se
 onto one of its sessions) to move it there, or below the last row for the
 top level. "New" opens the profile form and "Import..." reads the
 sessions of OpenSSH, PuTTY or MobaXterm. The toolbar's quick connect field
-takes one line such as `ssh me@web:2222`, `telnet switch.lan`,
+takes one line such as `ssh me@web:2222`, `mosh me@web`, `telnet switch.lan`,
 `tcp 192.0.2.1:7`, `serial COM3 9600` or `shell`.
 
 When an SSH server asks for a password, Marsa asks you and offers to save it
@@ -336,7 +337,7 @@ A profile can turn this off (`reconnect = false`, or the checkbox in its form).
 | Page | Options |
 |------|---------|
 | General | Server, login, name, folder and tab colour: enough for most sessions |
-| Connection | Jump hosts, proxy, reconnecting, keep-alive |
+| Connection | Jump hosts, proxy, Mosh, reconnecting, keep-alive |
 | Forwarding (SSH) | Tunnels of the session, X11 |
 | Terminal | What Enter sends, logging to a file |
 | Automation | Login steps, snippets |
@@ -379,6 +380,30 @@ address, opens it in the browser, duplicates or deletes it. The status bar
 counts the running tunnels. Tunnels stop when Marsa closes.
 
 The forwards of open SSH tabs are listed below, and can be stopped there.
+
+### Mosh
+
+An SSH session dies with its connection. Over Mosh the shell stays: through
+sleep, a change of network, and links that lose many packets. Tick "Run the
+shell over Mosh" on the Connection page of an SSH session (`mosh = true` in
+`profiles.toml`), type `mosh me@web` in the quick connect field, or run
+`marsa mosh me@web`.
+
+- **What the server needs**: the `mosh` package, and UDP ports 60000 to 61000
+  open to you. Nothing has to run there beforehand.
+- **How it goes**: Marsa logs in with SSH as always (keys, agent, jump hosts),
+  starts `mosh-server`, and the shell then runs over UDP, encrypted with a key
+  that came through SSH.
+- **When the server is silent**, the status bar says for how long. What you type
+  is kept and sent when the network is back. Marsa never gives up by itself; if
+  the server was restarted, choose "Reconnect" in the tab's menu.
+- **Files and tunnels** use the SSH connection. When that one is lost the shell
+  goes on without them.
+- **Behind a jump host**, the server's own address must be reachable from here:
+  Mosh's UDP does not go through SSH.
+- **What Mosh does not carry**: X11, and the shell's reports of its folder, so
+  the SFTP panel does not follow `cd`. Fast output may skip lines on its way to
+  the last screen, so they are missing in the scrollback and in logs.
 
 ### Post-quantum SSH
 
@@ -787,6 +812,7 @@ jump = "ops@bastion.example.com:2222"
 reconnect = true            # the default; false waits for Enter instead
 log = "text"                # "raw" or "text"
 x11 = true
+mosh = false                # true runs the shell over Mosh
 color = "#d9534f"           # this profile's tabs
 
 [[profile.snippet]]         # snippets of this profile only

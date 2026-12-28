@@ -45,7 +45,18 @@ pub async fn connect<A: Ask + Sync + ?Sized>(
             (options.cols, options.rows) = size;
             shell::spawn(options).await
         }
-        Target::Ssh { host, port, user, tunnels, jump, proxy, key, post_quantum_only, .. } => {
+        Target::Ssh {
+            host,
+            port,
+            user,
+            tunnels,
+            jump,
+            proxy,
+            key,
+            post_quantum_only,
+            mosh,
+            ..
+        } => {
             let keepalive = target.keepalive();
             let target = ssh::profile_target(host, *port, user.as_deref());
             let (jump, proxy, key) = (jump.clone(), proxy.clone(), key.clone());
@@ -56,6 +67,7 @@ pub async fn connect<A: Ask + Sync + ?Sized>(
                 key,
                 default_keys: false,
                 post_quantum_only: *post_quantum_only,
+                mosh: *mosh,
             };
             // Through a kept connection even without tunnels: more can be
             // started from the tab later.
@@ -131,6 +143,7 @@ mod tests {
             proxy,
             key,
             post_quantum_only: false,
+            mosh: false,
         };
         assert!(
             !error(connect(Some("s"), &target, false, (80, 24), &NoQuestions).await).is_empty()

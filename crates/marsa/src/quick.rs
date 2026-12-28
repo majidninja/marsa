@@ -7,7 +7,7 @@ use marsa_core::Target;
 use crate::ssh;
 
 /// What the bar understands, for its hint and for errors.
-pub const HELP: &str = "ssh [-i keyfile] [user@]host[:port], telnet host[:port], tcp host:port, \
+pub const HELP: &str = "ssh [-i keyfile] [user@]host[:port], mosh [user@]host[:port], telnet host[:port], tcp host:port, \
                         serial device [baud], shell [program]";
 
 /// The target `text` describes, or what is wrong with it.
@@ -32,6 +32,13 @@ pub fn parse(text: &str) -> Result<Target, String> {
             let mut ssh = Target::ssh(target.host, port, target.user);
             if let Target::Ssh { key: slot, .. } = &mut ssh {
                 *slot = Some((*key).to_owned());
+            }
+            ssh
+        }
+        ["mosh", target] => {
+            let mut ssh = parse(&format!("ssh {target}"))?;
+            if let Target::Ssh { mosh, .. } = &mut ssh {
+                *mosh = true;
             }
             ssh
         }
@@ -66,6 +73,8 @@ mod tests {
         let keyed = parse("ssh -i ~/.ssh/work me@web").unwrap();
         assert!(matches!(&keyed, Target::Ssh { key: Some(key), .. } if key == "~/.ssh/work"));
         assert_eq!(parse("ssh me@web -i ~/.ssh/work"), Ok(keyed));
+        let mosh = parse("mosh me@web:2222").unwrap();
+        assert!(matches!(&mosh, Target::Ssh { mosh: true, port: 2222, .. }));
         let telnet = Target::Telnet { host: "sw".into(), port: 23, proxy: None };
         assert_eq!(parse("telnet sw"), Ok(telnet));
         let tcp = Target::Tcp { host: "192.0.2.1".into(), port: 7, proxy: None };

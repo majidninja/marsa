@@ -8,6 +8,8 @@ repository.workspace = true
 license.workspace = true
 
 [dependencies]
+# Mosh's encryption, with `ocb3`; `aes` is already in the build through russh.
+aes = "0.9"
 # Encrypted bundles (export); both already in the build through russh.
 aes-gcm = "0.11"
 argon2 = "0.6"
@@ -17,6 +19,10 @@ directories = "6.0.0"
 getrandom = "0.4"
 hmac = "0.13"
 keyring = "4.2"
+# Mosh packs its messages with zlib; already in the build through png.
+miniz_oxide = "0.9"
+# Mosh: AES-128-OCB (RFC 7253).
+ocb3 = "0.2"
 portable-pty = "0.9.0"
 # The random numbers of new SSH keys; already in the build through russh.
 rand = "0.10"

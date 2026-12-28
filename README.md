@@ -122,7 +122,7 @@ edit a remote file in your own editor.
 | **X11 forwarding** | ✅ | ✅ | ✅ |
 | **Built-in X server** | ❌ | ✅ | Not listed |
 | **Remote desktop (RDP, VNC)** | ❌ | ✅ | Not listed |
-| **Mosh** | ❌ | ✅ | Planned |
+| **Mosh** | ✅ in the next release | ✅ | Planned |
 | **tmux integration** | ❌ | Not listed | ✅ |
 
 <sub>Checked in December 2026 against MobaXterm 26.7

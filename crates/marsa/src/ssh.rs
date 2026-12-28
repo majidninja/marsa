@@ -13,6 +13,7 @@ use marsa_core::proxy::Proxy;
 use marsa_core::secrets::{KeychainStore, SecretKind};
 use marsa_core::sftp::Sftp;
 use marsa_core::ssh_config::{self, HostConfig, Query};
+use marsa_core::transport::mosh;
 use marsa_core::transport::ssh::hop::Via;
 use marsa_core::transport::ssh::{self as transport, Running, SshAuth, SshOptions};
 use marsa_core::tunnel::Spec;
@@ -189,6 +190,9 @@ pub struct Route {
     /// Refuse the server unless the key exchange is post-quantum. Jump hosts
     /// only pass on what is encrypted already, so they are not held to it.
     pub post_quantum_only: bool,
+    /// Run the shell over Mosh; the SSH connection stays for files and
+    /// tunnels.
+    pub mosh: bool,
 }
 
 /// Like [`connect`], then start the forwards `specs` ask for on the same
@@ -207,13 +211,19 @@ pub async fn connect_with_tunnels<A: Ask + Sync + ?Sized>(
     let login =
         login::<transport::Connection, A>(target, route, profile, keepalive, size, ask, None);
     let connection = login.await?;
-    let session = connection.shell(TERM, size).await.map_err(|e| e.to_string())?;
+    let (session, mosh) = match route.mosh {
+        true => {
+            let started = mosh::start(&connection, size).await.map_err(|e| e.to_string())?;
+            (started.0, Some(started.1))
+        }
+        false => (connection.shell(TERM, size).await.map_err(|e| e.to_string())?, None),
+    };
     let mut list = Vec::new();
     for spec in specs {
         let started = connection.start(spec).await.map_err(|e| e.to_string());
         list.push((spec.clone(), started));
     }
-    Ok((session, Tunnels { connection: Some(Arc::new(connection)), list }))
+    Ok((session, Tunnels { connection: Some(Arc::new(connection)), list, mosh }))
 }
 
 /// A forward and how its start went.
@@ -225,6 +235,8 @@ pub type Tunnel = (Spec, Result<Running, String>);
 pub struct Tunnels {
     pub connection: Option<Arc<transport::Connection>>,
     pub list: Vec<Tunnel>,
+    /// How the shell's own link is doing, when it runs over Mosh.
+    pub mosh: Option<mosh::Link>,
 }
 
 /// One line for the user about a forward: where it listens, or why not.

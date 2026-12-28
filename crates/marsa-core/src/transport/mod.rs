@@ -1,5 +1,6 @@
 //! Connection types. Each one returns a [`crate::Session`].
 
+pub mod mosh;
 pub mod serial;
 pub mod shell;
 pub mod ssh;

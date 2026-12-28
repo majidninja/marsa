@@ -287,6 +287,17 @@ fn connection(ui: &mut egui::Ui, form: &mut Form) {
         );
     }
     group(ui, "Staying connected");
+    if form.kind == Kind::Ssh {
+        line(ui, "Mosh", |ui| {
+            ui.checkbox(&mut form.mosh, "Run the shell over Mosh");
+        });
+        note(
+            ui,
+            "The shell stays through sleep, a new network and lost packets. The server needs the \
+             mosh package and open UDP ports 60000 to 61000. Files and tunnels stay on SSH; X11 \
+             is not forwarded.",
+        );
+    }
     line(ui, "Reconnect", |ui| {
         ui.checkbox(&mut form.reconnect, "By itself when the connection fails");
     });

@@ -31,6 +31,7 @@ pub fn openssh(text: &str, home: Option<&Path>) -> Vec<Profile> {
                 proxy: None,
                 key: None,
                 post_quantum_only: false,
+                mosh: false,
             };
             Profile::new(alias, OPENSSH_GROUP, target)
         })
@@ -115,6 +116,7 @@ impl PuttySession {
                 proxy: None,
                 key: None,
                 post_quantum_only: false,
+                mosh: false,
             },
             "telnet" => Target::Telnet { host: host?, port: port(23)?, proxy: None },
             "raw" => Target::Tcp { host: host?, port: port(0)?, proxy: None },
@@ -322,6 +324,7 @@ pub fn mobaxterm(text: &str) -> Vec<Profile> {
                 proxy: None,
                 key: None,
                 post_quantum_only: false,
+                mosh: false,
             },
             "98" => {
                 let port = port.filter(|&port| port != 0).unwrap_or(23);
@@ -584,6 +587,7 @@ broken=#109#0%%22%%
             proxy: None,
             key: None,
             post_quantum_only: false,
+            mosh: false,
         };
         assert_eq!(
             found,

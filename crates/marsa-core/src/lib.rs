@@ -45,6 +45,8 @@ pub enum Error {
     Timeout(String),
     #[error("SSH: {0}")]
     Ssh(String),
+    #[error("Mosh: {0}")]
+    Mosh(String),
     #[error("SFTP: {0}")]
     Sftp(String),
     #[error("SCP: {0}")]

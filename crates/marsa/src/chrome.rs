@@ -379,6 +379,35 @@ pub fn security_label(ui: &mut egui::Ui, security: &Security) {
     ui.label(label).on_hover_text(security_text(security));
 }
 
+/// A server not heard for this long is said to be silent: it speaks every
+/// 3 seconds.
+const MOSH_SILENT: std::time::Duration = std::time::Duration::from_secs(7);
+
+/// How a Mosh shell's link is doing: the round trip, or since when the
+/// server is silent.
+pub fn mosh_label(ui: &mut egui::Ui, link: &marsa_core::transport::mosh::Link) {
+    let silent = link.silent_for();
+    // Nothing else redraws the window while the server is silent.
+    ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+    if silent > MOSH_SILENT {
+        let text = format!("Mosh: no answer for {} s, still trying", silent.as_secs());
+        let tip = "The shell goes on when the network is back. What you type is kept.";
+        ui.colored_label(ui.visuals().warn_fg_color, text).on_hover_text(tip);
+        return;
+    }
+    let text = match link.round_trip() {
+        Some(trip) => format!("Mosh {} ms", trip.as_millis()),
+        None => "Mosh".to_owned(),
+    };
+    let weak = style::surfaces(ui.visuals().dark_mode).weak;
+    let tip = "The shell runs over Mosh; this is the round trip to the server";
+    ui.label(egui::RichText::new(text).color(weak)).on_hover_text(tip);
+}
+
+fn ssh_name(mosh: bool) -> &'static str {
+    if mosh { "Mosh" } else { "SSH" }
+}
+
 fn security_text(security: &Security) -> String {
     let what = match security.post_quantum {
         true => "A recording of this session stays unreadable, even for a quantum computer.",
@@ -407,9 +436,9 @@ pub fn describe(target: Option<&Target>) -> String {
     match target {
         None | Some(Target::Shell { program: None }) => "Local shell".to_owned(),
         Some(Target::Shell { program: Some(program) }) => format!("Local: {program}"),
-        Some(Target::Ssh { host, port, user, .. }) => match user {
-            Some(user) => format!("SSH {user}@{host}:{port}"),
-            None => format!("SSH {host}:{port}"),
+        Some(Target::Ssh { host, port, user, mosh, .. }) => match user {
+            Some(user) => format!("{} {user}@{host}:{port}", ssh_name(*mosh)),
+            None => format!("{} {host}:{port}", ssh_name(*mosh)),
         },
         Some(Target::Telnet { host, port, .. }) => format!("Telnet {host}:{port}"),
         Some(Target::Tcp { host, port, .. }) => format!("TCP {host}:{port}"),
