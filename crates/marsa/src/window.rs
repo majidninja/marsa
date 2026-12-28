@@ -37,6 +37,7 @@ use crate::dialogs::{Asker, Prompt};
 use crate::emoji;
 use crate::file_drop::FileDrop;
 use crate::file_transfer::{self, Job};
+use crate::fleet;
 use crate::fonts;
 use crate::highlight_edit;
 use crate::home::{self, Home, Pick};
@@ -54,7 +55,6 @@ use crate::pane::{Expect, Pane};
 use crate::picker::{self, Field, Picker};
 use crate::profile_form::{self, Form};
 use crate::quick;
-use crate::recent::{self, Recent};
 use crate::render::{self, Rgb, Run, Theme};
 use crate::saved::{self, Ask};
 use crate::scrollbar;
@@ -219,7 +219,6 @@ impl App {
             tab_in_view: None,
             tabs,
             home: Home::default(),
-            recent: Recent::load(),
             area: split::Rect { x: 0.0, y: 0.0, w: 800.0, h: 500.0 },
             theme: Theme::default(),
             has_bold,
@@ -457,8 +456,6 @@ struct App {
     /// scrolled to once, then the wheel may move away from it.
     tab_in_view: Option<usize>,
     home: Home,
-    /// Sessions opened lately, for the start page.
-    recent: Recent,
     /// The About window is open.
     about: bool,
     /// The SFTP panels of SSH panes, by pane id; the right side panel
@@ -748,6 +745,14 @@ fn origin_target(origin: &Origin) -> Option<&Target> {
     match origin {
         Origin::LocalShell => None,
         Origin::Profile { target, .. } | Origin::Quick { target, .. } => Some(target),
+    }
+}
+
+/// The saved profile a tab was opened from.
+fn profile_name(origin: &Origin) -> Option<&str> {
+    match origin {
+        Origin::Profile { name, .. } => Some(name),
+        Origin::LocalShell | Origin::Quick { .. } => None,
     }
 }
 
@@ -2433,17 +2438,6 @@ impl App {
     /// shell starts at once; a profile connects off the UI thread and is
     /// placed by `take_opened` when it is ready.
     fn open(&mut self, ctx: &egui::Context, origin: Origin, place: Place) {
-        if matches!(place, Place::NewTab) {
-            let entry = match &origin {
-                Origin::LocalShell => None,
-                Origin::Profile { name, .. } => Some(recent::Entry::Profile(name.clone())),
-                Origin::Quick { text, .. } => Some(recent::Entry::Quick(text.clone())),
-            };
-            if let Some(entry) = entry {
-                self.recent.push(entry);
-                self.save_recent();
-            }
-        }
         let size = self.size;
         let x11 = x11_for(&self.profiles, &origin);
         let profile = match origin {
@@ -4440,11 +4434,9 @@ impl App {
         self.open(ctx, origin, Place::NewTab);
     }
 
-    /// A profile was renamed (`to`) or deleted: its saved secrets and its
-    /// place in the recent list follow.
+    /// A profile was renamed (`to`) or deleted: its saved secrets
+    /// follow.
     fn profile_renamed(&mut self, from: String, to: Option<String>) {
-        self.recent.rename(&from, to.as_deref());
-        self.save_recent();
         // Tunnels that log in with it follow a new name; those of a deleted
         // profile say that it is gone.
         if let Some(to) = &to {
@@ -4462,12 +4454,18 @@ impl App {
         self.move_secrets(from, to);
     }
 
-    /// Write the recent list off the UI thread; it is not worth a message
-    /// when that fails.
-    fn save_recent(&self) {
-        let Some(path) = Recent::path() else { return };
-        let text = self.recent.to_text();
-        self.runtime.spawn_blocking(move || std::fs::write(path, text));
+    /// The saved profiles open in tabs, each with its SSH connection if it
+    /// has one. A dropped session is not open.
+    fn open_profiles(&self) -> fleet::Open {
+        let mut open = fleet::Open::new();
+        for term in self.tabs.iter().flat_map(|tab| tab.item.leaves()) {
+            let Some(name) = profile_name(&term.origin) else { continue };
+            if term.dropped.is_none() {
+                let connection = open.entry(name.to_owned()).or_default();
+                *connection = connection.take().or_else(|| term.tunnels.connection.clone());
+            }
+        }
+        open
     }
 
     /// The start page, in the place of the terminal.
@@ -4476,28 +4474,35 @@ impl App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(APP_NAME.to_owned()));
             self.title = None;
         }
-        let keys = &self.keymap;
+        let open = self.open_profiles();
+        let watching = self.appearance.watch_servers;
         let fill = style::surfaces(ctx.style().visuals.dark_mode).sunken;
         let frame = egui::Frame::NONE.fill(fill).inner_margin(egui::Margin::symmetric(24, 0));
         let mut pick = None;
         egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
-            pick = home::show(ui, &mut self.home, &self.profiles, &self.recent, keys);
+            let (home, runtime) = (&mut self.home, &self.runtime);
+            pick = home::show(ui, home, runtime, &self.profiles, &open, watching);
         });
         match pick {
-            Some(Pick::Quick(text)) => self.quick_connect(ctx, text),
             Some(Pick::Profile(index)) => self.open_profile(ctx, index),
             Some(Pick::EditProfile(index)) => {
                 if let Some(profile) = self.profiles.get(index) {
                     self.form = Some((Form::edit(profile), None));
                 }
             }
-            Some(Pick::LocalShell) => self.open(ctx, Origin::LocalShell, Place::NewTab),
+            Some(Pick::GoTo(name)) => {
+                let shows = |term: &&Term| profile_name(&term.origin) == Some(&name);
+                let found = self.tabs.iter().position(|t| t.item.leaves().iter().any(shows));
+                if let Some(index) = found {
+                    self.tabs.select(index);
+                    self.home_shown = false;
+                }
+            }
             Some(Pick::New(kind)) => {
                 let mut form = Form::new("");
                 form.kind = kind;
                 self.form = Some((form, None));
             }
-            Some(Pick::NewTunnel) => self.tunnel_window.new_form(&self.profiles),
             Some(Pick::Serial(device)) => {
                 self.quick_connect(ctx, format!("serial {device} 115200"))
             }
@@ -4506,12 +4511,15 @@ impl App {
                     self.import = Some(ImportForm::new(Source::OpenSsh));
                 }
             }
-            Some(Pick::ClearRecent) => {
-                self.recent.clear();
-                self.save_recent();
+            Some(Pick::Watch(on)) => {
+                self.appearance.watch_servers = on;
+                self.save_profiles();
             }
-            Some(Pick::Settings) => self.run_command(ctx, Command::Appearance),
-            Some(Pick::Palette) => self.palette = Some(Palette::new()),
+            Some(Pick::Browse(address)) => {
+                if let Err(e) = link_open::open(&address) {
+                    self.notice = Some(e);
+                }
+            }
             None => {}
         }
     }

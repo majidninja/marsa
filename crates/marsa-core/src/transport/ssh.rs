@@ -542,6 +542,29 @@ impl Connection {
         Ok(sftp.keeping(Box::new(self.handle.clone())))
     }
 
+    /// Run `command` on the server, without a terminal, and return what it
+    /// prints (at most 64 KiB of it; errors not included).
+    pub async fn output(&self, command: &str) -> Result<String> {
+        const MOST: usize = 64 * 1024;
+        let mut channel = self.handle.channel_open_session().await.map_err(ssh_error)?;
+        channel.exec(true, command).await.map_err(ssh_error)?;
+        let mut bytes = Vec::new();
+        while bytes.len() < MOST {
+            match channel.wait().await {
+                Some(ChannelMsg::Data { data }) => bytes.extend_from_slice(&data),
+                // The channel stays open then: its end would never come.
+                Some(ChannelMsg::Failure) => {
+                    return Err(Error::Ssh("the server runs no commands".into()));
+                }
+                Some(ChannelMsg::Eof | ChannelMsg::Close) | None => break,
+                Some(_) => {}
+            }
+        }
+        bytes.truncate(MOST);
+        let _ = channel.close().await;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
+
     /// Start the forward `spec` asks for.
     pub async fn start(&self, spec: &Spec) -> Result<Running> {
         match spec {
@@ -1084,6 +1107,13 @@ mod tests {
             match mode {
                 "scp -t " => drop(tokio::spawn(sink(self.take(index), files, path))),
                 "scp -f " => drop(tokio::spawn(source(self.take(index), files, path))),
+                "printf " => {
+                    session.channel_success(channel)?;
+                    session.data(channel, path.into_bytes())?;
+                    session.eof(channel)?;
+                    session.close(channel)?;
+                    return Ok(());
+                }
                 _ => {
                     session.channel_failure(channel)?;
                     return Ok(());
@@ -1925,6 +1955,16 @@ mod tests {
         let error = connect(with_file(other_port, &other_key)).await.unwrap_err();
         let _ = std::fs::remove_file(&path);
         assert!(matches!(error, Error::HostKeyChanged { line: 2, .. }), "{error:?}");
+    }
+
+    #[tokio::test]
+    async fn a_command_runs_beside_the_shell() {
+        let (port, key) = start_server().await;
+        let connection = open(options(port, key)).await.unwrap();
+        assert_eq!(connection.output("printf 'load 1'").await.unwrap(), "load 1");
+        assert!(connection.output("refused").await.is_err());
+        // The connection is still good.
+        assert_eq!(connection.output("printf 'again'").await.unwrap(), "again");
     }
 
     #[test]

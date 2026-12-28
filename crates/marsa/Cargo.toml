@@ -26,6 +26,8 @@ chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 ttf-parser = "0.25"
 png = "0.18"
 gethostname = "1.1"
+listeners = "0.6.1"
+sysinfo = { version = "0.38.4", default-features = false, features = ["system", "disk", "network"] }
 
 # Not used directly either: on Wayland winit draws the title bar itself, and
 # without this feature it falls back to a bare frame with crude close,

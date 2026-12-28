@@ -101,7 +101,7 @@ impl Colors {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Start {
-    /// The start page: quick connect, new and recent sessions.
+    /// The start page: the saved servers and this machine, live.
     #[default]
     Home,
     /// A tab on the local shell.
@@ -193,6 +193,11 @@ pub struct Appearance {
     /// own choice (DECSCUSR) wins while it runs.
     #[serde(default, skip_serializing_if = "is_default")]
     pub cursor_blink: bool,
+    /// On the start page, look whether the saved servers answer, and read
+    /// the load of those with an open session. Off by default: Marsa makes
+    /// no network request of its own accord.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub watch_servers: bool,
     /// The colours and words of plain output (`[appearance.colorize]`).
     #[serde(default, skip_serializing_if = "Scheme::is_default")]
     pub colorize: Scheme,

@@ -8,6 +8,7 @@ pub mod appearance;
 pub mod bundle;
 pub mod colorize;
 pub mod expect;
+pub mod health;
 pub mod highlight;
 pub mod import;
 pub mod keygen;

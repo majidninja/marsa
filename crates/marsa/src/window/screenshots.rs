@@ -40,6 +40,108 @@ fn save(harness: &mut Harness<'_, App>, dir: &Path, name: &str) {
     eprintln!("wrote {}", path.display());
 }
 
+/// The start page with servers watched, on readings made up here (no
+/// network), in the dark and the light theme and in a narrow window.
+#[test]
+#[ignore = "draws the window on a GPU; run by scripts/screenshots.sh"]
+fn home_page_watching_screenshots() {
+    use crate::machine::{Port, Reading};
+    use marsa_core::Profile;
+
+    let Some(dir) = std::env::var_os("MARSA_SCREENSHOTS").map(PathBuf::from) else { return };
+    std::fs::create_dir_all(&dir).expect("create the picture folder");
+    let runtime = tokio::runtime::Runtime::new().expect("start tokio");
+    let handle = runtime.handle().clone();
+    let mut harness = Harness::builder()
+        .with_size([1440.0, 900.0])
+        .wgpu()
+        .build_eframe(|cc| App::create(cc, handle).expect("start the app"));
+    let app = harness.state_mut();
+    let mut gate = Target::ssh("gate.example.com", 22, Some("alice@app-7".into()));
+    app.profiles.push(Profile::new("app-7", "Production", gate.clone()));
+    if let Target::Ssh { host, user, .. } = &mut gate {
+        (*host, *user) = ("backup.example.com".into(), Some("root".into()));
+    }
+    app.profiles.push(Profile::new("backup", "Production", gate));
+    let times: [&[f32]; 8] = [
+        &[1.8, 2.1, 1.7, 2.4, 1.9],
+        &[2.2, 2.0, 9.0, 2.6, 2.3],
+        &[14.0, 12.0, 13.0, 40.0, 12.5],
+        &[0.6, 0.5, 0.7, 0.6, 0.6],
+        &[],
+        &[95.0, 120.0, 88.0, 101.0, 97.0],
+        &[21.0, 25.0, 22.0, 20.0, 24.0],
+        &[31.0, 30.0, 33.0],
+    ];
+    let vitals = "2.1\n@cores\n8\n@uptime\n3456789 1\n@mem\nMemTotal: 100 kB\n\
+        MemAvailable: 38 kB\n@disk\nhead\n/dev/vda1 100 93 7 93% /\n";
+    for (profile, times) in app.profiles.iter().zip(times) {
+        let mut history: Vec<Option<f32>> = (0..30)
+            .filter_map(|n| times.get(n % times.len().max(1)).map(|ms| Some(ms * 1.05)))
+            .collect();
+        if profile.name == "backup" {
+            history.extend([None, None]);
+        }
+        let read = (profile.name == "db-primary").then_some(vitals);
+        if !matches!(profile.target, Target::Serial { .. }) {
+            app.home.fleet.pretend(profile, &history, read);
+        }
+    }
+    let wave = |n: usize, by: f32| (n as f32 / by).sin() * 0.5 + 0.5;
+    let port = |port, program: &str, exposed| {
+        let (program, pid) = (program.to_owned(), 4000 + u32::from(port));
+        Port { port, program, pid, exposed }
+    };
+    app.home.machine.pretend(Reading {
+        cores: (0..16).map(|n| wave(n * 3, 2.0) * 0.9).collect(),
+        cpu: (0..60).map(|n| 0.15 + 0.5 * wave(n, 6.0) * wave(n, 2.3)).collect(),
+        memory: (19 << 30, 32 << 30),
+        disk: (461 << 30, 500 << 30),
+        received: (0..60).map(|n| 2.0e6 * wave(n, 5.0)).collect(),
+        sent: (0..60).map(|n| 0.6e6 * wave(n, 3.0)).collect(),
+        uptime: Duration::from_secs(273_000),
+        ports: vec![
+            port(3000, "node", true),
+            port(5173, "vite", false),
+            port(5432, "postgres", false),
+            port(6379, "redis-server", false),
+            port(8000, "python3", true),
+            port(8080, "java", true),
+        ],
+    });
+    // A tab that passes for a session of db-primary.
+    let ctx = harness.ctx.clone();
+    harness.state_mut().run_command(&ctx, Command::NewTab);
+    settle(&mut harness);
+    let app = harness.state_mut();
+    let db = app.profiles.iter().find(|p| p.name == "db-primary").expect("a sample session");
+    let (name, target) = (db.name.clone(), db.target.clone());
+    let tab = app.tabs.current_mut().and_then(|tab| tab.item.focused_mut());
+    let origin = Origin::Profile { name, target, reconnect: true, log: None };
+    tab.expect("the tab").origin = origin;
+    app.home_shown = true;
+    app.appearance.theme = ThemeChoice::Dark;
+    settle(&mut harness);
+    save(&mut harness, &dir, "01b-home-off");
+    harness.state_mut().appearance.watch_servers = true;
+    settle(&mut harness);
+    save(&mut harness, &dir, "01c-home-watching");
+    let start = std::time::Instant::now();
+    harness.run_steps(200);
+    eprintln!("one frame of the page: {:?}", start.elapsed() / 200);
+    // The tooltip of a server on the radar.
+    harness.get_by_label("Radar: staging").hover();
+    settle(&mut harness);
+    save(&mut harness, &dir, "01d-home-tooltip");
+    harness.state_mut().appearance.theme = ThemeChoice::Light;
+    settle(&mut harness);
+    save(&mut harness, &dir, "01e-home-watching-light");
+    harness.state_mut().appearance.theme = ThemeChoice::Dark;
+    harness.set_size(egui::vec2(1000.0, 1250.0));
+    settle(&mut harness);
+    save(&mut harness, &dir, "01f-home-narrow");
+}
+
 #[test]
 #[ignore = "draws the window on a GPU; run by scripts/screenshots.sh"]
 fn screenshots() {

@@ -93,13 +93,31 @@ refuses the connection.
 ## The window
 
 The window opens on the start page (the Home tab, always first in the tab
-bar) with the session tree on the left. The start page has a large quick
-connect field with examples, a card for each kind of new session (local
-shell, SSH, serial, Telnet, raw TCP), your recent sessions (kept in
-`recent.txt` beside `profiles.toml`; "Clear" forgets them), your saved
-sessions, the serial ports found on this machine (click one to open it at
-115200 baud; Refresh or F5 looks again) and the keys worth knowing. To open
-a local shell instead, choose "a local shell" on the General page of Settings.
+bar) with the session tree on the left. It shows:
+
+- **Radar**: your saved servers. The nearer the middle, the faster the answer
+  (each ring is ten times slower than the one inside it); red at the rim is no
+  answer. A ring instead of a dot means that only the gateway in front of the
+  server could be asked (a login such as `me@server@gateway`), or that nothing is
+  known. Click a server to connect, or to go to its tab when it is open.
+- **What needs attention**: servers that do not answer, and disks and memory more
+  than 90% full.
+- **This computer**: processor (and each core), memory, the disk with your home
+  directory, the network, and the programs listening on a TCP port. "network"
+  beside a port means that it does not listen on this computer only. Click a port
+  to open it in the browser; right-click to copy its address or process number.
+  Without administrator rights some systems list only your own programs.
+- **Sessions**: a card for each, with its last answers (taller is slower, red is
+  none) or, while a session to a Linux server is open, its processor, memory and
+  disk. USB serial adapters show above them when plugged in.
+
+Watching the servers is off until you click "Start watching" (also in Settings ▸
+General). While the start page is shown, Marsa then connects to each server's port
+every 30 seconds and hangs up, without logging in; servers may log that. On servers
+with an open session it reads `/proc` and `df` every 5 seconds over the same
+connection; nothing is installed, and logins through a gateway are left alone.
+Servers behind a jump host or a proxy are not asked. To open a local shell instead
+of this page, choose "a local shell" on the General page of Settings.
 
 Every session, whatever its protocol, is a terminal pane: tabs, splits,
 search, logging and selection work the same for all of them. Each tab shows
@@ -718,6 +736,7 @@ colors = "marsa"            # terminal colours: "marsa" (default), "xterm", "sol
                             # and Windows Terminal JSON ones (a scheme, a list, or settings.json)
                             # ([[appearance.scheme]], chosen with custom_colors = "name")
 start = "home"              # at start: "home" (the start page, default) or "shell"
+watch_servers = true        # the start page looks whether the saved servers answer (off by default)
 shell = "/usr/bin/fish"     # "Local shell" program; $SHELL (%ComSpec% on Windows) when left out
 shell_args = ["-l"]         # its arguments
 copy_on_select = true       # selected text goes to the clipboard at once (off by default)

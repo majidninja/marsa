@@ -17,7 +17,7 @@ Written in Rust, for Linux, Windows and macOS.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/images/home-light.png">
-  <img src="docs/images/home.png" alt="Marsa's start page: saved sessions in a tree, a quick connect bar and a card for each kind of session">
+  <img src="docs/images/home.png" alt="Marsa's start page: a radar of the saved servers, this computer's load and listening ports, and a card for each session">
 </picture>
 
 </div>

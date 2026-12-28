@@ -5,6 +5,12 @@ All notable changes to Marsa are listed here. Versions follow
 
 ## Unreleased
 
+- New start page: a radar of your servers (which answer, and how fast), what needs
+  attention, this computer live with the programs listening on its ports, and the
+  processor, memory and disk of the Linux servers you have open. Watching servers is
+  off until you switch it on. The connect field, the new session cards and the recent
+  sessions are gone from it (`recent.txt` is no longer used); quick connect and
+  "New session" are in the toolbar.
 - Post-quantum SSH: `sntrup761x25519-sha512` beside `mlkem768x25519-sha256`, so
   servers from OpenSSH 8.9 on are covered; login and server keys of the type
   `ssh-mldsa44-ed25519` (OpenSSH 10.6).
