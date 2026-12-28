@@ -6,7 +6,7 @@
 
 **One harbor for all your servers.**
 
-SSH, SFTP, tunnels, serial, Telnet and local shells in one fast native app.<br>
+SSH, SFTP, tunnels, remote desktops, serial, Telnet and local shells in one fast native app.<br>
 Written in Rust, for Linux, Windows and macOS.
 
 [![Release](https://img.shields.io/github/v/release/majidninja/marsa?color=138072)](https://github.com/majidninja/marsa/releases/latest)
@@ -83,6 +83,22 @@ your own.
 The SFTP panel follows the shell's directory. Drag files in, queue transfers, or
 edit a remote file in your own editor.
 
+### Remote desktops in a tab
+
+<img src="docs/images/desktop.png" alt="A Linux desktop open in a Marsa tab over VNC, with buttons for its size, special keys and full screen above it">
+
+Windows and Linux desktops open beside your shells, over RDP or VNC. A desktop can
+take the size of its tab, be scaled to it or fill the screen. Copy and paste text
+both ways, and reach desktops behind an SSH server without making a tunnel first.
+*In the next release.* [How it works](docs/manual.md#remote-desktops)
+
+### Shells that survive the train
+
+With **Mosh**, a shell stays open through sleep, a new network and lost packets.
+With **tmux**, windows and panes on the server become tabs and panes here, and are
+still there tomorrow. *In the next release.*
+[Mosh](docs/manual.md#mosh) · [tmux](docs/manual.md#tmux-windows-as-tabs)
+
 ## What makes Marsa powerful
 
 - **Passwords at the prompt.** Miftah fills `sudo`, `su` and `ssh` passwords
@@ -97,6 +113,10 @@ edit a remote file in your own editor.
   their own, with no tab to keep open.
 - **A start page that works for you.** A radar of your servers, this computer's
   load and listening ports, and the health of the Linux servers you have open.
+- **Desktops, shells and files in one window.** RDP and VNC desktops sit in the same
+  tabs, splits and session tree as SSH, and go through the same SSH servers.
+- **Windows of remote programs, without setup.** X11 forwarding starts the X server
+  you have installed when it is needed.
 - **No limits and no paid edition.** Every feature, any number of sessions and
   tunnels, at home and at work, with all of the source open.
 
