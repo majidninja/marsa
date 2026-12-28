@@ -8,10 +8,13 @@ pub mod appearance;
 pub mod bundle;
 pub mod colorize;
 pub mod expect;
+pub mod health;
 pub mod highlight;
 pub mod import;
+pub mod keygen;
 pub mod known_hosts;
 pub mod line_ending;
+pub mod lock;
 pub mod miftah;
 mod pattern;
 pub mod profile;
@@ -61,6 +64,11 @@ pub enum Error {
     HostKeyChanged { fingerprint: String, line: usize },
     #[error("SSH: host key {fingerprint} is revoked (known_hosts line {line})")]
     HostKeyRevoked { fingerprint: String, line: usize },
+    #[error(
+        "SSH: this server has no post-quantum key exchange, and this session is set to \
+         connect only with one"
+    )]
+    NotPostQuantum,
     #[error("SSH: authentication failed for user {0}")]
     Auth(String),
     #[error("SSH: key file {path} is encrypted and needs a passphrase")]

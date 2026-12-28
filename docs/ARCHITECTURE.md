@@ -56,6 +56,8 @@ the commit message.
 | File dialogs | `rfd` (default features) | The system's open-file dialog: the XDG desktop portal on Linux (pure Rust, no GTK at build time), native on Windows and macOS; MIT. |
 | Local time (SFTP dates) | `chrono` (no default features, `clock`) | The system's time zone on all three platforms (tz database on Unix, the Windows API on Windows); already in the build through a dependency, adding it pulled in no new crates. Logs and timestamps stay UTC (`session_log::timestamp`). |
 | This computer's name (`file://` links) | `gethostname` | `ls --hyperlink` names the host in `file://host/path`; links to files of other hosts are refused. Already in the build through x11rb; Windows, macOS and Linux. |
+| This computer's processor, memory, disks, network | `sysinfo` (`system`, `disk`, `network`) | One API on all three platforms; MIT. Held at 0.38: later versions need a newer Rust than ours. |
+| Programs listening on ports | `listeners` | Ports with their programs on Linux, Windows and macOS; MIT. |
 | Config paths | `directories` | Correct per-OS config and data locations. |
 | TCP keep-alive timing | `socket2` | tokio cannot set it; already in the build through tokio; same API on all three platforms. |
 | HTTPS for the opt-in update check | `ureq` 3 (`rustls` + ring, webpki-roots, `json`) | Blocking and small (one GET in `spawn_blocking`); pure Rust TLS with built-in roots, nothing to install or ship on any platform. |

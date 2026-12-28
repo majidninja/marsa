@@ -50,16 +50,6 @@ impl Kind {
         }
     }
 
-    pub fn name(self) -> &'static str {
-        match self {
-            Kind::Local => "Local shell",
-            Kind::Ssh => "SSH",
-            Kind::Telnet => "Telnet",
-            Kind::Tcp => "Raw TCP",
-            Kind::Serial => "Serial",
-        }
-    }
-
     /// The colour that marks this kind in tabs, the session tree and cards.
     pub fn color(self, dark: bool) -> Color32 {
         let (r, g, b) = match self {
@@ -142,6 +132,11 @@ pub fn surfaces(dark: bool) -> Surfaces {
             weak: rgb(104, 112, 126),
         }
     }
+}
+
+/// The dark colours, whatever the theme (the lock screen).
+pub fn dark_visuals() -> egui::Visuals {
+    visuals(true)
 }
 
 fn visuals(dark: bool) -> egui::Visuals {

@@ -275,6 +275,17 @@ fn connection(ui: &mut egui::Ui, form: &mut Form) {
             text(ui, &mut form.proxy, "socks5://host:port or http://host:port", FIELD);
         });
     }
+    if form.kind == Kind::Ssh {
+        group(ui, "Encryption");
+        line(ui, "Post-quantum", |ui| {
+            ui.checkbox(&mut form.post_quantum_only, "Refuse a server without it");
+        });
+        note(
+            ui,
+            "Post-quantum encryption is used whenever the server has it (OpenSSH 8.9 and later). \
+             Without it, a recording made today could be read by a quantum computer one day.",
+        );
+    }
     group(ui, "Staying connected");
     line(ui, "Reconnect", |ui| {
         ui.checkbox(&mut form.reconnect, "By itself when the connection fails");

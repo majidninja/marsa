@@ -50,6 +50,9 @@ pub enum Command {
     StopMacro,
     EditHighlights,
     Tunnels,
+    NewSshKey,
+    /// Lock the window until the password is typed.
+    Lock,
     Appearance,
     MiftahPasswords,
     Timestamps,
@@ -109,6 +112,8 @@ pub const ALL: &[Command] = &[
     Command::StopMacro,
     Command::EditHighlights,
     Command::Tunnels,
+    Command::NewSshKey,
+    Command::Lock,
     Command::Appearance,
     Command::MiftahPasswords,
     Command::Timestamps,
@@ -169,6 +174,8 @@ impl Command {
             Command::StopMacro => "stop-macro",
             Command::EditHighlights => "edit-highlights",
             Command::Tunnels => "tunnels",
+            Command::NewSshKey => "new-ssh-key",
+            Command::Lock => "lock",
             Command::Appearance => "settings",
             Command::MiftahPasswords => "miftah-passwords",
             Command::Timestamps => "timestamps",
@@ -234,6 +241,8 @@ impl Command {
             Command::StopMacro => "Stop recording and save the snippet",
             Command::EditHighlights => "Edit highlight and notify rules",
             Command::Tunnels => "SSH tunnels",
+            Command::NewSshKey => "New SSH key (post-quantum)",
+            Command::Lock => "Lock Marsa",
             Command::Appearance => "Marsa settings",
             Command::MiftahPasswords => "Miftah: saved passwords and their settings",
             Command::Timestamps => "Line timestamps on/off",
@@ -265,6 +274,7 @@ impl Command {
             Command::Find => window("F"),
             Command::Copy => window("C"),
             Command::Paste => window("V"),
+            Command::Lock => window("L"),
             Command::NextTab => "Ctrl+PageDown".to_owned(),
             Command::PreviousTab => "Ctrl+PageUp".to_owned(),
             Command::MoveTabLeft => "Ctrl+Shift+PageUp".to_owned(),
@@ -299,6 +309,7 @@ impl Command {
             | Command::StopMacro
             | Command::EditHighlights
             | Command::Tunnels
+            | Command::NewSshKey
             | Command::Appearance
             | Command::MiftahPasswords
             | Command::Timestamps

@@ -17,7 +17,7 @@ Written in Rust, for Linux, Windows and macOS.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/images/home-light.png">
-  <img src="docs/images/home.png" alt="Marsa's start page: saved sessions in a tree, a quick connect bar and a card for each kind of session">
+  <img src="docs/images/home.png" alt="Marsa's start page: a radar of the saved servers, this computer's load and listening ports, and a card for each session">
 </picture>
 
 </div>
@@ -96,6 +96,7 @@ edit a remote file in your own editor.
 | **Connect** | SSH, serial, Telnet, raw TCP, local shells |
 | **SSH** | Passwords, keys and agent, `~/.ssh/config`, jump hosts, SOCKS5 and HTTP proxies, X11 forwarding |
 | **Post-quantum** | ML-KEM and sntrup761 key exchange whenever the server has it, ML-DSA login keys made in the app, and a badge that shows what protects each session |
+| **Lock screen** | A black window that asks for your password after a while away; sessions keep running behind it |
 | **Transfer files** | SFTP, SCP, XMODEM, YMODEM, ZMODEM |
 | **Organise** | Session folders, tabs, split panes, quick connect, command palette |
 | **Automate** | Type into many panes at once, snippets, macros, login steps, highlight and notify rules |
@@ -153,7 +154,7 @@ marsa scp backup.tar.gz admin@10.0.0.5:/tmp/
 
 ## Build from source
 
-With Rust 1.88 or later:
+With Rust 1.89 or later:
 
 ```sh
 git clone https://github.com/majidninja/marsa.git

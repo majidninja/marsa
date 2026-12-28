@@ -37,12 +37,15 @@ use crate::dialogs::{Asker, Prompt};
 use crate::emoji;
 use crate::file_drop::FileDrop;
 use crate::file_transfer::{self, Job};
+use crate::fleet;
 use crate::fonts;
 use crate::highlight_edit;
 use crate::home::{self, Home, Pick};
+use crate::keygen_view;
 use crate::keymap::{self, Keymap};
 use crate::keys;
 use crate::link_open;
+use crate::lock_screen::{self, Guard};
 use crate::marking;
 use crate::miftah_watch::{Change, Label, Notice, View as MiftahView, Watch};
 use crate::mouse;
@@ -52,7 +55,6 @@ use crate::pane::{Expect, Pane};
 use crate::picker::{self, Field, Picker};
 use crate::profile_form::{self, Form};
 use crate::quick;
-use crate::recent::{self, Recent};
 use crate::render::{self, Rgb, Run, Theme};
 use crate::saved::{self, Ask};
 use crate::scrollbar;
@@ -128,6 +130,7 @@ impl App {
             folders,
             appearance,
             updates,
+            lock,
             keys,
             snippets,
             highlights,
@@ -198,6 +201,8 @@ impl App {
             highlight_window: None,
             appearance_window: None,
             bundle_window: None,
+            keygen_window: None,
+            guard: Guard::new(lock),
             clipboard_ask: None,
             paste_ask: None,
             snippet_window: None,
@@ -214,7 +219,6 @@ impl App {
             tab_in_view: None,
             tabs,
             home: Home::default(),
-            recent: Recent::load(),
             area: split::Rect { x: 0.0, y: 0.0, w: 800.0, h: 500.0 },
             theme: Theme::default(),
             has_bold,
@@ -426,8 +430,11 @@ struct App {
     highlight_window: Option<(Vec<highlight_edit::Row>, Option<String>)>,
     /// The window editing `appearance`, while open, and what is wrong with it.
     appearance_window: Option<(appearance_edit::Form, Option<String>)>,
+    /// The lock screen, and when it comes up.
+    guard: Guard,
     /// The encrypted export/import window, while open (palette).
     bundle_window: Option<bundle_view::Form>,
+    keygen_window: Option<keygen_view::Form>,
     /// A program's request to read the clipboard, waiting for the user's
     /// answer (only with `osc52_read` on).
     clipboard_ask: Option<ClipboardAsk>,
@@ -449,8 +456,6 @@ struct App {
     /// scrolled to once, then the wheel may move away from it.
     tab_in_view: Option<usize>,
     home: Home,
-    /// Sessions opened lately, for the start page.
-    recent: Recent,
     /// The About window is open.
     about: bool,
     /// The SFTP panels of SSH panes, by pane id; the right side panel
@@ -743,6 +748,14 @@ fn origin_target(origin: &Origin) -> Option<&Target> {
     }
 }
 
+/// The saved profile a tab was opened from.
+fn profile_name(origin: &Origin) -> Option<&str> {
+    match origin {
+        Origin::Profile { name, .. } => Some(name),
+        Origin::LocalShell | Origin::Quick { .. } => None,
+    }
+}
+
 /// What a tab holds: a pane and the state of the mouse and search over it.
 struct Term {
     pane: Pane,
@@ -834,6 +847,9 @@ struct Dropped {
     reconnecting: bool,
     /// Tries that failed so far.
     failed: u32,
+    /// When the connection was lost, or the user last asked for it back
+    /// (egui's input time): the tries by itself end some time after.
+    since: f64,
     /// When to try by itself (egui's input time, seconds), if the profile
     /// asks for that.
     retry_at: Option<f64>,
@@ -857,6 +873,9 @@ fn stop_forward(runtime: &Handle, term: &mut Term, at: usize) {
 pub(crate) fn reconnect_delay(failed: u32) -> f64 {
     2_f64.powi(failed.min(5) as i32).min(30.0)
 }
+
+/// How long a pane tries to reconnect by itself, in seconds.
+const RECONNECT_FOR: f64 = 10.0 * 60.0;
 
 /// What a log of a pane of this origin is named after.
 fn log_name(origin: &Origin) -> &str {
@@ -930,10 +949,16 @@ fn sftp_source(origin: &Origin) -> Option<SftpSource> {
         Origin::LocalShell => return None,
     };
     match target {
-        Target::Ssh { host, port, user, jump, proxy, key, .. } => {
+        Target::Ssh { host, port, user, jump, proxy, key, post_quantum_only, .. } => {
             let target = ssh::profile_target(host, *port, user.as_deref());
             let (jump, proxy, key) = (jump.clone(), proxy.clone(), key.clone());
-            let route = ssh::Route { jump, proxy, x11: false, key, default_keys: false };
+            let route = ssh::Route {
+                jump,
+                proxy,
+                key,
+                post_quantum_only: *post_quantum_only,
+                ..ssh::Route::default()
+            };
             Some(SftpSource { target, route, profile })
         }
         _ => None,
@@ -1022,17 +1047,22 @@ impl Term {
     }
 
     /// Wait to reconnect after `failed` failed tries, saying `what`
-    /// happened and what comes next. Without `may_retry` only Enter does.
-    fn wait(&mut self, what: &str, failed: u32, now: f64, may_retry: bool) {
+    /// happened and what comes next. Down since `since`, for too long or
+    /// without `may_retry`, only Enter reconnects.
+    fn wait(&mut self, what: &str, failed: u32, since: f64, now: f64, may_retry: bool) {
         // The connection is gone: free the listening ports for the next one.
         self.tunnels = ssh::Tunnels::default();
         let by_itself = may_retry && reconnects_by_itself(&self.origin);
         let delay = reconnect_delay(failed);
-        let retry_at = by_itself.then_some(now + delay);
-        self.dropped = Some(Dropped { reconnecting: false, failed, retry_at });
-        let next = match by_itself {
-            true => format!("Reconnecting in {delay} s; Enter reconnects now."),
-            false => RECONNECT_HINT.to_owned(),
+        let retry_at = Some(now + delay).filter(|at| by_itself && at - since <= RECONNECT_FOR);
+        self.dropped = Some(Dropped { reconnecting: false, failed, since, retry_at });
+        let next = match retry_at {
+            Some(_) => format!("Reconnecting in {delay} s; Enter reconnects now."),
+            None if by_itself => {
+                let minutes = RECONNECT_FOR / 60.0;
+                format!("Gave up after {minutes} minutes. {RECONNECT_HINT}")
+            }
+            None => RECONNECT_HINT.to_owned(),
         };
         self.pane.note(&format!("{what}. {next}"));
     }
@@ -1382,8 +1412,9 @@ impl Term {
 }
 
 impl eframe::App for App {
-    fn raw_input_hook(&mut self, _ctx: &egui::Context, input: &mut egui::RawInput) {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
         self.file_drop.feed(input);
+        self.guard.feed(ctx, input);
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
@@ -1416,6 +1447,10 @@ impl eframe::App for App {
             if let Some(notice) = update_check::notice(env!("CARGO_PKG_VERSION"), found) {
                 self.notice = Some(notice);
             }
+        }
+        if self.guard.is_locked() {
+            self.locked(ctx, now);
+            return;
         }
         let (events, mods) = ctx.input(|i| (i.events.clone(), i.modifiers));
         let mut keyboard = Vec::with_capacity(events.len());
@@ -1506,6 +1541,11 @@ impl eframe::App for App {
         self.clipboard_window(ctx);
         self.paste_window(ctx);
         self.bundle_window(ctx);
+        if let Some(form) = &mut self.keygen_window
+            && form.show(ctx, &self.runtime)
+        {
+            self.keygen_window = None;
+        }
         self.import_window(ctx);
         match self.palette_window(ctx) {
             Some(Choice::Command(command)) => self.run_command(ctx, command),
@@ -1640,6 +1680,7 @@ impl eframe::App for App {
             || self.highlight_window.is_some()
             || self.appearance_window.is_some()
             || self.bundle_window.is_some()
+            || self.keygen_window.is_some()
             || self.about;
 
         let frame = egui::Frame::NONE
@@ -2397,17 +2438,6 @@ impl App {
     /// shell starts at once; a profile connects off the UI thread and is
     /// placed by `take_opened` when it is ready.
     fn open(&mut self, ctx: &egui::Context, origin: Origin, place: Place) {
-        if matches!(place, Place::NewTab) {
-            let entry = match &origin {
-                Origin::LocalShell => None,
-                Origin::Profile { name, .. } => Some(recent::Entry::Profile(name.clone())),
-                Origin::Quick { text, .. } => Some(recent::Entry::Quick(text.clone())),
-            };
-            if let Some(entry) = entry {
-                self.recent.push(entry);
-                self.save_recent();
-            }
-        }
         let size = self.size;
         let x11 = x11_for(&self.profiles, &origin);
         let profile = match origin {
@@ -2525,11 +2555,11 @@ impl App {
             }
             Err(_) if asked => {
                 let what = "Reconnecting needs a password or an answer from you";
-                term.wait(what, 0, now, false);
+                term.wait(what, 0, now, now, false);
             }
             Err(e) => {
-                let failed = term.dropped.map_or(0, |dropped| dropped.failed) + 1;
-                term.wait(&format!("Cannot reconnect: {e}"), failed, now, true);
+                let (failed, since) = term.dropped.map_or((0, now), |d| (d.failed, d.since));
+                term.wait(&format!("Cannot reconnect: {e}"), failed + 1, since, now, true);
             }
         }
     }
@@ -2551,7 +2581,7 @@ impl App {
                     CloseReason::Error(why) => why,
                     _ => String::new(),
                 };
-                term.wait(&format!("Connection lost: {why}"), 0, now, true);
+                term.wait(&format!("Connection lost: {why}"), 0, now, now, true);
             }
         }
     }
@@ -2565,6 +2595,7 @@ impl App {
             Some(tab) => tab.item.leaves().iter().map(|term| term.id).collect(),
             None => Vec::new(),
         };
+        let locked = self.guard.is_locked();
         let mut attention = false;
         for tab in self.tabs.iter_mut() {
             for term in tab.item.leaves_mut() {
@@ -2572,7 +2603,7 @@ impl App {
                     term.pane.watch(&self.highlights);
                     term.watching = self.highlights_version;
                 }
-                let seen = focused && in_view.contains(&term.id);
+                let seen = focused && !locked && in_view.contains(&term.id);
                 if !term.pane.take_alerts().is_empty() {
                     attention |= !focused;
                     term.alerted |= !seen;
@@ -2739,6 +2770,19 @@ impl App {
         }
     }
 
+    /// The locked window: sessions, tunnels and transfers go on, and nothing
+    /// of them is shown, not even the terminal's title.
+    fn locked(&mut self, ctx: &egui::Context, now: f64) {
+        if self.title.take().is_some() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(APP_NAME.to_owned()));
+        }
+        for hosts in self.sftp.values_mut() {
+            hosts.poll();
+        }
+        self.reconnect(ctx, false, now);
+        self.guard.show(ctx, &self.runtime);
+    }
+
     /// Reconnect the panes whose wait is over, and the focused one if it
     /// waits and `enter` was pressed. Returns whether the focused pane
     /// waits (and so takes no typing).
@@ -2759,6 +2803,10 @@ impl App {
                 let pressed = is_focused && enter;
                 if over || pressed {
                     dropped.reconnecting = true;
+                    if pressed {
+                        // The user is here and wants it: a fresh start.
+                        (dropped.failed, dropped.since) = (0, now);
+                    }
                     term.pane.note("Reconnecting...");
                     let place =
                         if pressed { Place::Restart(term.id) } else { Place::Retry(term.id) };
@@ -2782,6 +2830,7 @@ impl App {
     /// and be dead. The user asked, so the new connection may ask questions.
     fn reconnect_tab(&mut self, ctx: &egui::Context, index: usize) {
         let Some(tab) = self.tabs.iter_mut().nth(index) else { return };
+        let now = ctx.input(|i| i.time);
         let mut due = Vec::new();
         for term in tab.item.leaves_mut() {
             let busy = term.dropped.is_some_and(|dropped| dropped.reconnecting);
@@ -2791,7 +2840,8 @@ impl App {
             // The old session goes now: it takes no typing meanwhile.
             term.pane.close();
             term.tunnels = ssh::Tunnels::default();
-            term.dropped = Some(Dropped { reconnecting: true, failed: 0, retry_at: None });
+            term.dropped =
+                Some(Dropped { reconnecting: true, failed: 0, since: now, retry_at: None });
             term.pane.note("Reconnecting...");
             due.push((term.origin.clone(), Place::Restart(term.id)));
         }
@@ -3082,11 +3132,19 @@ impl App {
                 self.highlight_window = Some((highlight_edit::rows(&self.highlights), None));
                 return;
             }
-            Command::Appearance | Command::MiftahPasswords => {
+            // Without a password yet: the page to choose one.
+            Command::Lock if self.guard.lock() => {
+                ctx.request_repaint();
+                return;
+            }
+            Command::Appearance | Command::MiftahPasswords | Command::Lock => {
                 let (appearance, check) = (&self.appearance, self.updates.check);
                 let mut form = appearance_edit::form(appearance, check, &self.keys, !ALT_IS_META);
-                if command == Command::MiftahPasswords {
-                    form.tab = appearance_edit::Tab::Miftah;
+                form.lock = lock_screen::Form::new(&self.guard.settings);
+                match command {
+                    Command::MiftahPasswords => form.tab = appearance_edit::Tab::Miftah,
+                    Command::Lock => form.tab = appearance_edit::Tab::Lock,
+                    _ => {}
                 }
                 self.appearance_window = Some((form, None));
                 return;
@@ -3109,6 +3167,10 @@ impl App {
                     _ => bundle_view::Mode::Import,
                 };
                 self.bundle_window = Some(bundle_view::Form::new(mode));
+                return;
+            }
+            Command::NewSshKey => {
+                self.keygen_window = Some(keygen_view::Form::new());
                 return;
             }
             Command::EditSnippets => {
@@ -4021,6 +4083,11 @@ impl App {
                         }
                         ui.label(egui::RichText::new(kind.icon()).color(kind.color(dark)));
                         ui.label(chrome::describe(target));
+                        let connection = term.tunnels.connection.as_ref();
+                        if let Some(connection) = connection.filter(|_| term.dropped.is_none()) {
+                            ui.separator();
+                            chrome::security_label(ui, &connection.security());
+                        }
                         // Miftah's trail: who the user became in this pane.
                         if let Some(trail) = term.miftah.trail().text() {
                             ui.separator();
@@ -4367,11 +4434,9 @@ impl App {
         self.open(ctx, origin, Place::NewTab);
     }
 
-    /// A profile was renamed (`to`) or deleted: its saved secrets and its
-    /// place in the recent list follow.
+    /// A profile was renamed (`to`) or deleted: its saved secrets
+    /// follow.
     fn profile_renamed(&mut self, from: String, to: Option<String>) {
-        self.recent.rename(&from, to.as_deref());
-        self.save_recent();
         // Tunnels that log in with it follow a new name; those of a deleted
         // profile say that it is gone.
         if let Some(to) = &to {
@@ -4389,12 +4454,18 @@ impl App {
         self.move_secrets(from, to);
     }
 
-    /// Write the recent list off the UI thread; it is not worth a message
-    /// when that fails.
-    fn save_recent(&self) {
-        let Some(path) = Recent::path() else { return };
-        let text = self.recent.to_text();
-        self.runtime.spawn_blocking(move || std::fs::write(path, text));
+    /// The saved profiles open in tabs, each with its SSH connection if it
+    /// has one. A dropped session is not open.
+    fn open_profiles(&self) -> fleet::Open {
+        let mut open = fleet::Open::new();
+        for term in self.tabs.iter().flat_map(|tab| tab.item.leaves()) {
+            let Some(name) = profile_name(&term.origin) else { continue };
+            if term.dropped.is_none() {
+                let connection = open.entry(name.to_owned()).or_default();
+                *connection = connection.take().or_else(|| term.tunnels.connection.clone());
+            }
+        }
+        open
     }
 
     /// The start page, in the place of the terminal.
@@ -4403,28 +4474,35 @@ impl App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(APP_NAME.to_owned()));
             self.title = None;
         }
-        let keys = &self.keymap;
+        let open = self.open_profiles();
+        let watching = self.appearance.watch_servers;
         let fill = style::surfaces(ctx.style().visuals.dark_mode).sunken;
         let frame = egui::Frame::NONE.fill(fill).inner_margin(egui::Margin::symmetric(24, 0));
         let mut pick = None;
         egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
-            pick = home::show(ui, &mut self.home, &self.profiles, &self.recent, keys);
+            let (home, runtime) = (&mut self.home, &self.runtime);
+            pick = home::show(ui, home, runtime, &self.profiles, &open, watching);
         });
         match pick {
-            Some(Pick::Quick(text)) => self.quick_connect(ctx, text),
             Some(Pick::Profile(index)) => self.open_profile(ctx, index),
             Some(Pick::EditProfile(index)) => {
                 if let Some(profile) = self.profiles.get(index) {
                     self.form = Some((Form::edit(profile), None));
                 }
             }
-            Some(Pick::LocalShell) => self.open(ctx, Origin::LocalShell, Place::NewTab),
+            Some(Pick::GoTo(name)) => {
+                let shows = |term: &&Term| profile_name(&term.origin) == Some(&name);
+                let found = self.tabs.iter().position(|t| t.item.leaves().iter().any(shows));
+                if let Some(index) = found {
+                    self.tabs.select(index);
+                    self.home_shown = false;
+                }
+            }
             Some(Pick::New(kind)) => {
                 let mut form = Form::new("");
                 form.kind = kind;
                 self.form = Some((form, None));
             }
-            Some(Pick::NewTunnel) => self.tunnel_window.new_form(&self.profiles),
             Some(Pick::Serial(device)) => {
                 self.quick_connect(ctx, format!("serial {device} 115200"))
             }
@@ -4433,12 +4511,15 @@ impl App {
                     self.import = Some(ImportForm::new(Source::OpenSsh));
                 }
             }
-            Some(Pick::ClearRecent) => {
-                self.recent.clear();
-                self.save_recent();
+            Some(Pick::Watch(on)) => {
+                self.appearance.watch_servers = on;
+                self.save_profiles();
             }
-            Some(Pick::Settings) => self.run_command(ctx, Command::Appearance),
-            Some(Pick::Palette) => self.palette = Some(Palette::new()),
+            Some(Pick::Browse(address)) => {
+                if let Err(e) = link_open::open(&address) {
+                    self.notice = Some(e);
+                }
+            }
             None => {}
         }
     }
@@ -4461,6 +4542,7 @@ impl App {
             folders: self.folders.clone(),
             appearance: self.appearance.clone(),
             updates: self.updates.clone(),
+            lock: self.guard.settings.clone(),
             keys: self.keys.clone(),
             snippets: self.snippets.clone(),
             highlights: self.highlights.clone(),
@@ -4478,6 +4560,7 @@ impl App {
             folders: self.folders.clone(),
             appearance: self.appearance.clone(),
             updates: self.updates.clone(),
+            lock: self.guard.settings.clone(),
             keys: self.keys.clone(),
             snippets: self.snippets.clone(),
             highlights: self.highlights.clone(),
@@ -4511,6 +4594,7 @@ impl App {
             folders,
             appearance,
             updates: _,
+            lock: _,
             keys: _,
             snippets,
             highlights,
@@ -4756,8 +4840,11 @@ impl App {
                     Some(path) => fonts::load_file(path).map(|_| appearance),
                     None => Ok(appearance),
                 });
+            let checked = checked
+                .and_then(|appearance| Ok((appearance, form.lock.checked(&self.guard.settings)?)));
             match checked {
-                Ok(appearance) => {
+                Ok((appearance, lock)) => {
+                    self.guard.settings = lock;
                     if appearance.font != self.appearance.font {
                         let (has_bold, _) = install_fonts(ctx, appearance.font.as_deref());
                         self.has_bold = has_bold;
@@ -5208,6 +5295,36 @@ mod tests {
         assert_eq!(grid_size(egui::vec2(1e9, 1e9), egui::vec2(1.0, 1.0)), (u16::MAX, u16::MAX));
     }
 
+    /// A server that stays away: the tries by itself end after ten minutes,
+    /// and the pane stays, waiting for Enter.
+    #[test]
+    fn reconnecting_gives_up_after_ten_minutes() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let (ctx, shell) = (egui::Context::default(), Appearance::default().shell_options());
+        let mut term = Term::spawn(runtime.handle(), &ctx, shell, START_SIZE).unwrap();
+        let target = Target::Tcp { host: "192.0.2.1".into(), port: 7, proxy: None };
+        term.origin = Origin::Quick { text: "tcp 192.0.2.1:7".into(), target };
+
+        let lost = 5000.0;
+        term.wait("Connection lost", 0, lost, lost, true);
+        let mut tries = 0;
+        while let Some(at) = term.dropped.unwrap().retry_at {
+            assert!(at <= lost + 600.0, "a try {} s after the loss", at - lost);
+            tries += 1;
+            term.wait("Cannot reconnect", tries, lost, at, true);
+        }
+        assert!((20..=30).contains(&tries), "{tries}");
+        let text = term.pane.with_screen(|screen| screen.text()).replace('\n', "");
+        assert!(text.contains("Gave up after 10 minutes. Press Enter to reconnect"), "{text}");
+
+        // One try that hangs past the ten minutes is the last one as well.
+        term.wait("Cannot reconnect", 1, lost, lost + 700.0, true);
+        assert_eq!(term.dropped.unwrap().retry_at, None);
+        // Enter counts from there again.
+        term.wait("Cannot reconnect", 1, lost + 900.0, lost + 901.0, true);
+        assert_eq!(term.dropped.unwrap().retry_at, Some(lost + 903.0));
+    }
+
     #[test]
     fn import_form_and_notice() {
         assert_eq!(ImportForm::new(Source::Putty).file, "");
@@ -5284,8 +5401,8 @@ mod tests {
     fn only_ssh_tabs_browse_files() {
         let mut ssh = Target::ssh("h", 22, Some("me".into()));
         let proxy: Option<marsa_core::proxy::Proxy> = Some("http://gw:3128".parse().unwrap());
-        if let Target::Ssh { jump: j, proxy: p, .. } = &mut ssh {
-            (*j, *p) = (Some("b".to_owned()), proxy.clone());
+        if let Target::Ssh { jump: j, proxy: p, post_quantum_only: only, .. } = &mut ssh {
+            (*j, *p, *only) = (Some("b".to_owned()), proxy.clone(), true);
         }
         let profile =
             Origin::Profile { name: "db".into(), target: ssh.clone(), reconnect: false, log: None };
@@ -5296,6 +5413,7 @@ mod tests {
             x11: false,
             key: None,
             default_keys: false,
+            post_quantum_only: true,
         };
         let expected = SftpSource { target, route, profile: Some("db".into()) };
         let quick = Origin::Quick { text: "ssh me@h".into(), target: ssh };

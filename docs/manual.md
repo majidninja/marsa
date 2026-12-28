@@ -56,6 +56,7 @@ session in the terminal you started it from:
 |---------|--------------|
 | `marsa shell [program [args...]]` | The local shell (or a program) in a pseudo-terminal |
 | `marsa ssh [user@]host[:port]` | An SSH session; reads `~/.ssh/config` |
+| `marsa keygen` | Makes an SSH key, post-quantum unless told otherwise (see [Post-quantum SSH](#post-quantum-ssh)) |
 | `marsa scp <from> <to>` | Copies one file; the remote side is `[user@]host[:port]:path` |
 | `marsa serial <device> [baud]` | A serial port, 8N1, 9600 baud unless given |
 | `marsa serial --list` | Lists this machine's serial ports |
@@ -92,13 +93,31 @@ refuses the connection.
 ## The window
 
 The window opens on the start page (the Home tab, always first in the tab
-bar) with the session tree on the left. The start page has a large quick
-connect field with examples, a card for each kind of new session (local
-shell, SSH, serial, Telnet, raw TCP), your recent sessions (kept in
-`recent.txt` beside `profiles.toml`; "Clear" forgets them), your saved
-sessions, the serial ports found on this machine (click one to open it at
-115200 baud; Refresh or F5 looks again) and the keys worth knowing. To open
-a local shell instead, choose "a local shell" on the General page of Settings.
+bar) with the session tree on the left. It shows:
+
+- **Radar**: your saved servers. The nearer the middle, the faster the answer
+  (each ring is ten times slower than the one inside it); red at the rim is no
+  answer. A ring instead of a dot means that only the gateway in front of the
+  server could be asked (a login such as `me@server@gateway`), or that nothing is
+  known. Click a server to connect, or to go to its tab when it is open.
+- **What needs attention**: servers that do not answer, and disks and memory more
+  than 90% full.
+- **This computer**: processor (and each core), memory, the disk with your home
+  directory, the network, and the programs listening on a TCP port. "network"
+  beside a port means that it does not listen on this computer only. Click a port
+  to open it in the browser; right-click to copy its address or process number.
+  Without administrator rights some systems list only your own programs.
+- **Sessions**: a card for each, with its last answers (taller is slower, red is
+  none) or, while a session to a Linux server is open, its processor, memory and
+  disk. USB serial adapters show above them when plugged in.
+
+Watching the servers is off until you click "Start watching" (also in Settings ▸
+General). While the start page is shown, Marsa then connects to each server's port
+every 30 seconds and hangs up, without logging in; servers may log that. On servers
+with an open session it reads `/proc` and `df` every 5 seconds over the same
+connection; nothing is installed, and logins through a gateway are left alone.
+Servers behind a jump host or a proxy are not asked. To open a local shell instead
+of this page, choose "a local shell" on the General page of Settings.
 
 Every session, whatever its protocol, is a terminal pane: tabs, splits,
 search, logging and selection work the same for all of them. Each tab shows
@@ -129,6 +148,7 @@ On macOS, Cmd replaces Ctrl+Shift in the shortcuts below.
 | Ctrl+Shift+C / Ctrl+Shift+V | Copy the selection / paste |
 | Ctrl+Shift+F | Find in scrollback (Enter next, Shift+Enter previous, Esc closes) |
 | Ctrl+Shift+B | Show or hide the session tree |
+| Ctrl+Shift+L | Lock Marsa until you type your password (see [Lock screen](#lock-screen)) |
 | Ctrl+Shift+P | The command palette |
 
 The easiest way to change them is Edit ▸ Marsa settings ▸ Keyboard
@@ -259,7 +279,9 @@ filter, Up/Down to choose, Enter to run, Esc to close. The commands:
 | Stop recording and save the snippet | Opens the snippet window with the recording |
 | Edit highlight and notify rules | Words to colour in the output, or to be told about |
 | SSH tunnels | The Tunnels window: saved tunnels that run without a tab, see "Tunnels" |
-| Marsa settings | The settings window (Edit menu, or the gear at the right of the toolbar), in pages: General (start page or local shell, the local shell, SFTP, the update check), Appearance (theme, terminal colours, font size and file), Output colours, Mouse, Miftah (its switches and saved users) |
+| New SSH key (post-quantum) | Makes a key pair to log in with and shows the line for the server (see [Post-quantum SSH](#post-quantum-ssh)) |
+| Lock Marsa | Hides the window behind a black screen until you type your password (Ctrl+Shift+L, Cmd+L on macOS); without one yet, opens the page to choose it (see [Lock screen](#lock-screen)) |
+| Marsa settings | The settings window (Edit menu, or the gear at the right of the toolbar), in pages: General (start page or local shell, the local shell, SFTP, the update check), Appearance (theme, terminal colours, font size and file), Output colours, Mouse, Keyboard shortcuts, Miftah (its switches and saved users), Lock screen |
 | Miftah: saved passwords and their settings | The settings window, where Miftah's label and save offer are switched and saved passwords are listed and deleted (see "Miftah: passwords inside a session") |
 | Line timestamps on/off | Starts each output line with its time |
 | Colours in plain output on/off | Shows text the program left uncoloured in many colours (numbers, paths, addresses, times, errors, successes); see "Colours in plain output" |
@@ -299,7 +321,8 @@ When an SSH server asks for a password, Marsa asks you and offers to save it
 in the operating system's keychain (never in `profiles.toml`). When a
 connection drops, the pane says so and reconnects in place by itself, waiting
 a little longer after each failed try (1, 2, 4 ... 30 s); Enter reconnects at
-once. A try that would need a password or an answer from you waits for Enter.
+once. After 10 minutes without success it stops trying: the pane stays open with
+its text, and Enter tries again, for another 10 minutes. A try that would need a password or an answer from you waits for Enter.
 A profile can turn this off (`reconnect = false`, or the checkbox in its form).
 
 ### The session form
@@ -344,7 +367,7 @@ unless "Other computers may connect" is ticked.
 
 Each tunnel shows whether it runs, for how long, its connections and its
 traffic. A lost connection is made again by itself, waiting longer after each
-try (untick "Reconnect by itself" to leave it down). Stop also ends the
+try, for as long as it takes (untick "Reconnect by itself" to leave it down). Stop also ends the
 connections the tunnel carries. Restart is for a tunnel that looks alive but
 is not, as after the computer slept. "Start when Marsa opens" starts it with
 the window. Double click edits a tunnel; the right click menu copies its
@@ -352,6 +375,45 @@ address, opens it in the browser, duplicates or deletes it. The status bar
 counts the running tunnels. Tunnels stop when Marsa closes.
 
 The forwards of open SSH tabs are listed below, and can be stopped there.
+
+### Post-quantum SSH
+
+A large quantum computer could one day break the encryption SSH has used until
+now, also for traffic recorded today. Marsa protects against that in two parts:
+
+- **What is sent.** Marsa asks every server for a post-quantum key exchange
+  first: `mlkem768x25519-sha256` (OpenSSH 9.9 and later) or
+  `sntrup761x25519-sha512` (OpenSSH 8.9 and later). There is nothing to set up.
+  Older servers still work, with the classical methods.
+- **Who logs in.** Keys of the type `ssh-mldsa44-ed25519` cannot be forged with
+  a quantum computer. The server needs OpenSSH 10.6 or later for them.
+
+Both are hybrids: a post-quantum and a classical method together, and an
+attacker has to break both.
+
+The status bar says "Post-quantum" or "Classical" for the SSH session in the
+focused pane; point at it for the key exchange, the cipher and the types of the
+server's key and yours. With jump hosts it is about the server at the end.
+
+To make a key, choose Tools ▸ New SSH key, or run `marsa keygen`:
+
+| Option | Meaning |
+|--------|---------|
+| `-t mldsa44-ed25519` or `-t ed25519` | The type; post-quantum (the first) unless given |
+| `-f file` | Where the private key goes (`~/.ssh/id_mldsa44_ed25519` or `~/.ssh/id_ed25519`); the public one goes beside it, with `.pub` |
+| `-C comment` | A word to tell your keys apart |
+| `--no-passphrase` | Do not ask for a passphrase: whoever has the file can use the key |
+
+Files that exist are never overwritten. Add the line it shows to
+`~/.ssh/authorized_keys` on the server, and choose the key file in the session's
+settings.
+
+"Refuse a server without it", on the Connection page of a session, connects only
+with a post-quantum key exchange. It holds for the session's files and tunnels
+too, but not for its jump hosts, which only pass on what is encrypted already.
+
+A server you know is still asked for the type of key you know it by, so a
+post-quantum key added to it raises no question.
 
 ### Miftah: passwords inside a session
 
@@ -442,6 +504,27 @@ offer_saving = true   # ask to save a password that worked (default true)
 restore = true        # after a reconnect, go back to the user you had become
 saved = ["postgres@db-prod", "root@web-1"]
 ```
+
+### Lock screen
+
+Marsa can hide your sessions while you are away. Choose a password in
+**Settings ▸ Lock screen**; there is no lock until you do. Then a black window
+asks for it:
+
+- after 60 minutes without a key or the mouse in Marsa, whether you left the
+  computer or work in another program. Choose other minutes, or 0 for never;
+- when you choose **Tools ▸ Lock Marsa** (`Ctrl+Shift+L`, `Cmd+L` on macOS);
+- when Marsa opens, unless you untick it.
+
+Sessions, tunnels and transfers go on while it is locked; no key, paste or
+dropped file reaches them. After three wrong passwords you wait before the next
+try, longer each time.
+
+Marsa keeps only a salted Argon2id hash, in the `[lock]` table of
+`profiles.toml`, and leaves it out of exports. **Forgot the password?** Close
+Marsa (this ends its sessions) and delete the `[lock]` table. So the lock stops
+people who walk up to your computer, not someone who can already open your
+files: lock the computer itself too.
 
 ## File transfer
 
@@ -653,6 +736,7 @@ colors = "marsa"            # terminal colours: "marsa" (default), "xterm", "sol
                             # and Windows Terminal JSON ones (a scheme, a list, or settings.json)
                             # ([[appearance.scheme]], chosen with custom_colors = "name")
 start = "home"              # at start: "home" (the start page, default) or "shell"
+watch_servers = true        # the start page looks whether the saved servers answer (off by default)
 shell = "/usr/bin/fish"     # "Local shell" program; $SHELL (%ComSpec% on Windows) when left out
 shell_args = ["-l"]         # its arguments
 copy_on_select = true       # selected text goes to the clipboard at once (off by default)
@@ -758,7 +842,7 @@ Fields per protocol:
 
 | Protocol | Fields |
 |----------|--------|
-| `ssh` | `host`; `port` (22); `user`; `key` (private key file tried first, `~/` for the home directory); `keepalive` (seconds, 30; 0 = off); `tunnels` (OpenSSH-style `-L`, `-R`, `-D` strings); `jump` (jump hosts `user@host:port,host2`, or `none` to ignore `ProxyJump` in `~/.ssh/config`); `proxy` |
+| `ssh` | `host`; `port` (22); `user`; `key` (private key file tried first, `~/` for the home directory); `keepalive` (seconds, 30; 0 = off); `tunnels` (OpenSSH-style `-L`, `-R`, `-D` strings); `jump` (jump hosts `user@host:port,host2`, or `none` to ignore `ProxyJump` in `~/.ssh/config`); `proxy`; `post_quantum_only` (`true`: refuse a server without a post-quantum key exchange) |
 | `telnet` | `host`; `port` (23); `proxy` |
 | `tcp` | `host`; `port`; `proxy` |
 | `serial` | `device`; `baud` (115200) |

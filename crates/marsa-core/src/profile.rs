@@ -14,6 +14,7 @@ use crate::appearance::Appearance;
 use crate::expect::{Answer, Script, Step};
 use crate::highlight::Highlight;
 use crate::line_ending::LineEnding;
+use crate::lock::Lock;
 use crate::proxy::Proxy;
 use crate::session_log::LogFormat;
 use crate::tunnel::{SavedTunnel, Spec};
@@ -207,6 +208,10 @@ pub enum Target {
         /// `~/.ssh/config`'s keys (`~/` is the home directory).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         key: Option<String>,
+        /// Connect only with a post-quantum key exchange. In the target, so
+        /// that files and tunnels of the session keep to it as well.
+        #[serde(default, skip_serializing_if = "is_false")]
+        post_quantum_only: bool,
     },
     Tcp {
         host: String,
@@ -249,6 +254,7 @@ impl Target {
             jump: None,
             proxy: None,
             key: None,
+            post_quantum_only: false,
         }
     }
 
@@ -292,6 +298,9 @@ pub struct ProfileFile {
     /// The opt-in check for a newer release; not carried by `absorb`.
     #[serde(default, skip_serializing_if = "Updates::is_default")]
     pub updates: Updates,
+    /// The lock screen; not carried by `absorb`, and not exported.
+    #[serde(default, skip_serializing_if = "Lock::is_default")]
+    pub lock: Lock,
     /// The user's keyboard shortcuts, `[keys]`: a key chord to a command's
     /// id (`"Ctrl+Shift+T" = "new-tab"`), or to `"none"` to leave the key to
     /// the program in the pane. Read by the window's keymap.
@@ -306,6 +315,17 @@ pub struct ProfileFile {
     pub tunnels: Vec<SavedTunnel>,
     #[serde(default, rename = "profile")]
     pub profiles: Vec<Profile>,
+}
+
+/// Write a file only its owner can read (it holds server names, and the hash
+/// of the lock's password).
+fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)?.write_all(bytes)
 }
 
 impl ProfileFile {
@@ -347,7 +367,7 @@ impl ProfileFile {
             std::fs::create_dir_all(dir)?;
         }
         let temporary = path.with_extension("toml.tmp");
-        std::fs::write(&temporary, self.to_toml())?;
+        write_private(&temporary, self.to_toml().as_bytes())?;
         std::fs::rename(&temporary, path)?;
         Ok(())
     }
@@ -583,6 +603,7 @@ log = "text"
                 jump: None,
                 proxy: None,
                 key: None,
+                post_quantum_only: false,
             }
         );
         assert_eq!(file.profiles[0].target.keepalive(), Some(Duration::from_secs(30)));
@@ -800,6 +821,19 @@ password = true
         assert_eq!(plain.profiles[0].line_ending, LineEnding::Cr);
         assert!(!plain.to_toml().contains("line_ending"));
         assert!(ProfileFile::parse(&text.replace("crlf", "lfcr")).is_err());
+    }
+
+    #[test]
+    fn post_quantum_only_round_trips_and_defaults_to_off() {
+        let only = |text: &str| match &ProfileFile::parse(text).unwrap().profiles[0].target {
+            Target::Ssh { post_quantum_only, .. } => *post_quantum_only,
+            other => panic!("{other:?}"),
+        };
+        let plain = "[[profile]]\nname = \"a\"\nprotocol = \"ssh\"\nhost = \"h\"\n";
+        let text = format!("{plain}post_quantum_only = true\n");
+        assert!(only(&text) && only(&ProfileFile::parse(&text).unwrap().to_toml()));
+        assert!(!only(plain));
+        assert!(!ProfileFile::parse(plain).unwrap().to_toml().contains("post_quantum"));
     }
 
     #[test]

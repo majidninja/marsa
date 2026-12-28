@@ -3,6 +3,29 @@
 All notable changes to Marsa are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- New start page: a radar of your servers (which answer, and how fast), what needs
+  attention, this computer live with the programs listening on its ports, and the
+  processor, memory and disk of the Linux servers you have open. Watching servers is
+  off until you switch it on. The connect field, the new session cards and the recent
+  sessions are gone from it (`recent.txt` is no longer used); quick connect and
+  "New session" are in the toolbar.
+- Post-quantum SSH: `sntrup761x25519-sha512` beside `mlkem768x25519-sha256`, so
+  servers from OpenSSH 8.9 on are covered; login and server keys of the type
+  `ssh-mldsa44-ed25519` (OpenSSH 10.6).
+- "New SSH key" in Tools, and `marsa keygen`, make post-quantum and Ed25519 keys.
+- The status bar says whether an SSH session is post-quantum, and with what it is
+  protected.
+- "Refuse a server without it" (`post_quantum_only`) in a session's settings.
+- A known server is asked for the type of key it is known by.
+- A session that lost its connection stops trying to reconnect after 10 minutes and
+  waits for Enter.
+- Lock screen: after an hour away (or another time), or with Ctrl+Shift+L, Marsa
+  shows a black window until you type your password. Sessions go on behind it.
+  Off until you choose a password in Settings ▸ Lock screen.
+- `profiles.toml` is written so that only you can read it (Linux, macOS).
+
 ## v0.2.1 (2026-12-25)
 
 - Windows: Marsa opens without a terminal window behind it. The command line is

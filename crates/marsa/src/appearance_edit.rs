@@ -40,6 +40,8 @@ pub struct Form {
     /// "Import..." was clicked: the window opens the file dialog.
     pub import_scheme: bool,
     pub start: Start,
+    /// The start page watches the saved servers.
+    pub watch_servers: bool,
     pub sftp: SftpPanel,
     /// Program for "Local shell" tabs; empty is the user's default shell.
     pub shell: String,
@@ -84,6 +86,8 @@ pub struct Form {
     pub taking: Option<(&'static str, keymap::Chord)>,
     /// Why the keys pressed were not taken.
     pub keys_note: Option<String>,
+    /// The lock screen page; the window fills it in.
+    pub lock: crate::lock_screen::Form,
 }
 
 /// The user's words of output colours, as typed.
@@ -151,6 +155,7 @@ pub fn form(
         schemes: appearance.schemes.clone(),
         import_scheme: false,
         start: appearance.start,
+        watch_servers: appearance.watch_servers,
         sftp: appearance.sftp,
         shell: appearance.shell.clone().unwrap_or_default(),
         shell_args: appearance.shell_args.join(" "),
@@ -175,6 +180,7 @@ pub fn form(
         recording: None,
         taking: None,
         keys_note: None,
+        lock: Default::default(),
     }
 }
 
@@ -207,6 +213,7 @@ pub fn appearance(form: &Form) -> Result<Appearance, String> {
         custom_colors: form.custom_colors.clone(),
         schemes: form.schemes.clone(),
         start: form.start,
+        watch_servers: form.watch_servers,
         shell,
         shell_args,
         sftp: form.sftp,
@@ -233,11 +240,19 @@ pub enum Tab {
     Mouse,
     Keys,
     Miftah,
+    Lock,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 6] =
-        [Tab::General, Tab::Appearance, Tab::OutputColors, Tab::Mouse, Tab::Keys, Tab::Miftah];
+    pub const ALL: [Tab; 7] = [
+        Tab::General,
+        Tab::Appearance,
+        Tab::OutputColors,
+        Tab::Mouse,
+        Tab::Keys,
+        Tab::Miftah,
+        Tab::Lock,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -247,6 +262,7 @@ impl Tab {
             Tab::Mouse => "Mouse",
             Tab::Keys => "Keyboard shortcuts",
             Tab::Miftah => "Miftah",
+            Tab::Lock => "Lock screen",
         }
     }
 
@@ -258,6 +274,7 @@ impl Tab {
             Tab::Mouse => style::icon::MOUSE,
             Tab::Keys => style::icon::KEYBOARD,
             Tab::Miftah => style::icon::KEYHOLE,
+            Tab::Lock => style::icon::LOCK_KEY,
         }
     }
 }
@@ -302,6 +319,7 @@ pub fn show(ui: &mut egui::Ui, form: &mut Form, theme: &Theme, height: f32) -> b
                     Tab::Mouse => mouse(ui, form),
                     Tab::Keys => shortcuts(ui, form),
                     Tab::Miftah => miftah(ui, form),
+                    Tab::Lock => form.lock.show(ui),
                 }
             });
         });
@@ -316,6 +334,8 @@ fn general(ui: &mut egui::Ui, form: &mut Form) {
         ui.selectable_value(&mut form.start, Start::Home, "the start page");
         ui.selectable_value(&mut form.start, Start::Shell, "a local shell");
     });
+    let text = "On the start page, watch whether the saved servers answer";
+    ui.checkbox(&mut form.watch_servers, text).on_hover_text(crate::fleet::WATCH_HINT);
     ui.add_space(6.0);
     egui::Grid::new("shell").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
         ui.label("Local shell");
@@ -857,6 +877,7 @@ mod tests {
                 ansi: ["#ef5350".parse().unwrap(); 16],
             }],
             start: Start::Shell,
+            watch_servers: true,
             shell: Some("/usr/bin/fish".into()),
             shell_args: vec!["-l".into(), "--private".into()],
             sftp: SftpPanel::Manual,
