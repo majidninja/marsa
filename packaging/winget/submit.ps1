@@ -65,8 +65,11 @@ foreach ($template in Get-ChildItem $PSScriptRoot -Filter '*.yaml') {
 if ($files.Count -ne 3) { throw "expected 3 manifests, found $($files.Count)" }
 Get-Content (Join-Path $dir "$id.installer.yaml")
 if (Get-Command winget -ErrorAction SilentlyContinue) {
-    winget validate --manifest $dir --disable-interactivity
-    if ($LASTEXITCODE -ne 0) { throw "winget validate: exit code $LASTEXITCODE" }
+    # With warnings only, winget says "succeeded with warnings" and still
+    # exits with an error code, so its words decide.
+    $said = winget validate --manifest $dir --disable-interactivity | Out-String
+    Write-Host $said
+    if ($said -notmatch 'Manifest validation succeeded') { throw "winget validate: exit code $LASTEXITCODE" }
 } else {
     Write-Host 'winget is not on this machine: the manifests are not checked with it.'
 }
