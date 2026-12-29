@@ -13,12 +13,12 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use russh::ChannelMsg;
-use russh::client::{self, Handle};
+use russh::client::{self, AuthResult, Handle};
 use russh::keys::agent::AgentIdentity;
 use russh::keys::agent::client::AgentClient;
 use russh::keys::{Algorithm, HashAlg, PrivateKey, PrivateKeyWithHashAlg};
 use russh::keys::{PublicKey, PublicKeyOrCertificate};
+use russh::{ChannelMsg, MethodKind, MethodSet};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 
 use crate::known_hosts::{self, HostKeyStatus};
@@ -439,6 +439,12 @@ pub async fn connect(options: SshOptions) -> Result<Session> {
     let ended = Ended::default();
     let security = security::Shared::default();
     let handle = login(&options, &RemoteForwards::default(), &ended, &security).await?;
+    shell_on(handle, ended, &options).await
+}
+
+/// Start the shell of `options` on a logged-in connection, which is the
+/// session's from then on.
+async fn shell_on(handle: Handle<Client>, ended: Ended, options: &SshOptions) -> Result<Session> {
     let channel = handle.channel_open_session().await.map_err(ssh_error)?;
     channel
         .request_pty(false, &options.term, options.cols.into(), options.rows.into(), 0, 0, &[])
@@ -450,6 +456,117 @@ pub async fn connect(options: SshOptions) -> Result<Session> {
     let (session, backend) = Session::channel();
     tokio::spawn(run(Arc::new(handle), ended, channel, backend));
     Ok(session)
+}
+
+/// Start SFTP on a logged-in connection, which lives as long as the [`Sftp`].
+async fn sftp_on(handle: Handle<Client>) -> Result<Sftp> {
+    let channel = handle.channel_open_session().await.map_err(ssh_error)?;
+    channel.request_subsystem(true, "sftp").await.map_err(ssh_error)?;
+    Sftp::over(channel.into_stream()).await.map(|sftp| sftp.keeping(Box::new(handle)))
+}
+
+/// A connection to a server whose host key was checked, where nobody is
+/// logged in yet. One way of logging in after the other is tried on it with
+/// [`Pending::log_in`], like OpenSSH does: a refused key or password costs an
+/// exchange of two packets, not a connection of its own.
+pub struct Pending {
+    handle: Handle<Client>,
+    /// With the `auth` that was accepted, once one was.
+    options: SshOptions,
+    remote_forwards: RemoteForwards,
+    ended: Ended,
+    security: security::Shared,
+    /// The ways of logging in the server named in its last refusal.
+    methods: Option<MethodSet>,
+    /// How many ways were refused here, the "none" method not counted.
+    refused: u32,
+    opened: std::time::Instant,
+}
+
+/// Open the connection of `options` and check the host key, without logging
+/// in: `options.auth` is not looked at.
+pub async fn reach(options: SshOptions) -> Result<Pending> {
+    let remote_forwards = RemoteForwards::default();
+    let (ended, security) = (Ended::default(), security::Shared::default());
+    let handle = reach_server(&options, &remote_forwards, &ended, &security).await?;
+    let opened = std::time::Instant::now();
+    Ok(Pending {
+        handle,
+        options,
+        remote_forwards,
+        ended,
+        security,
+        methods: None,
+        refused: 0,
+        opened,
+    })
+}
+
+impl Pending {
+    /// Log in with `auth`. [`Error::Auth`]: the server refused it, and
+    /// another way may be tried. A key file that cannot be read fails before
+    /// anything is sent.
+    pub async fn log_in(&mut self, auth: SshAuth) -> Result<()> {
+        let credential = read_credential(auth.clone()).await?;
+        let counted = !matches!(auth, SshAuth::None);
+        let user = self.options.user.clone();
+        match authenticate(&mut self.handle, &user, credential, &self.security).await? {
+            Answer::Accepted => {
+                self.options.auth = auth;
+                Ok(())
+            }
+            Answer::Refused(methods) => {
+                self.refused += u32::from(counted);
+                self.methods = methods.or(self.methods.take());
+                Err(Error::Auth(user))
+            }
+        }
+    }
+
+    /// Whether the server takes keys at all, as far as it said: false only
+    /// when its last refusal named the ways to go on and keys were not one.
+    pub fn takes_keys(&self) -> bool {
+        match &self.methods {
+            Some(methods) if !methods.is_empty() => methods.contains(&MethodKind::PublicKey),
+            _ => true,
+        }
+    }
+
+    /// Whether the connection has ended, from either side.
+    pub fn is_closed(&self) -> bool {
+        self.handle.is_closed()
+    }
+
+    /// Whether a server may have ended the connection for what happened on
+    /// it, not for what is asked now: it allows only so many refused tries
+    /// and so much time to log in. An error on such a connection says
+    /// nothing about the same try on a new one.
+    pub fn is_worn(&self) -> bool {
+        self.refused > 0 || self.opened.elapsed() > Duration::from_secs(10)
+    }
+
+    /// The options of the connection; after a login, with the `auth` that
+    /// was accepted.
+    pub fn options(&self) -> &SshOptions {
+        &self.options
+    }
+
+    /// After a login: the shell, in a remote pseudo-terminal, like
+    /// [`connect`].
+    pub async fn shell(self) -> Result<Session> {
+        shell_on(self.handle, self.ended, &self.options).await
+    }
+
+    /// After a login: SFTP instead of a shell, like [`sftp`].
+    pub async fn sftp(self) -> Result<Sftp> {
+        sftp_on(self.handle).await
+    }
+
+    /// After a login: the connection without a channel yet, like [`open`].
+    pub async fn connection(self) -> Result<Connection> {
+        let Pending { handle, options, remote_forwards, ended, security, .. } = self;
+        Ok(connection_on(handle, options, remote_forwards, ended, security).await)
+    }
 }
 
 /// Why the connection under a channel that just ended went away. The
@@ -493,9 +610,7 @@ impl Running {
 pub async fn sftp(options: SshOptions) -> Result<Sftp> {
     let (ended, security) = (Ended::default(), security::Shared::default());
     let handle = login(&options, &RemoteForwards::default(), &ended, &security).await?;
-    let channel = handle.channel_open_session().await.map_err(ssh_error)?;
-    channel.request_subsystem(true, "sftp").await.map_err(ssh_error)?;
-    Sftp::over(channel.into_stream()).await.map(|sftp| sftp.keeping(Box::new(handle)))
+    sftp_on(handle).await
 }
 
 /// A logged-in SSH connection to run file copies on.
@@ -514,13 +629,25 @@ pub struct Connection {
 pub async fn open(options: SshOptions) -> Result<Connection> {
     let remote_forwards = RemoteForwards::default();
     let (ended, security) = (Ended::default(), security::Shared::default());
-    let handle = Arc::new(login(&options, &remote_forwards, &ended, &security).await?);
+    let handle = login(&options, &remote_forwards, &ended, &security).await?;
+    Ok(connection_on(handle, options, remote_forwards, ended, security).await)
+}
+
+/// A logged-in connection as a [`Connection`].
+async fn connection_on(
+    handle: Handle<Client>,
+    options: SshOptions,
+    remote_forwards: RemoteForwards,
+    ended: Ended,
+    security: security::Shared,
+) -> Connection {
     let mut addresses = Vec::new();
     if options.jump.is_none() && options.via.is_none() && options.proxy.is_none() {
         let found = tokio::net::lookup_host((options.host.as_str(), options.port)).await;
         addresses.extend(found.into_iter().flatten().map(|address| address.ip()));
     }
-    Ok(Connection { handle, remote_forwards, x11: options.x11, ended, security, addresses })
+    let handle = Arc::new(handle);
+    Connection { handle, remote_forwards, x11: options.x11, ended, security, addresses }
 }
 
 impl Connection {
@@ -844,8 +971,19 @@ async fn login(
     security: &security::Shared,
 ) -> Result<Handle<Client>> {
     // The key is read before any network traffic, so a bad file or passphrase
-    // fails fast. Off the async threads: file I/O and a deliberately slow KDF.
-    let credential = match options.auth.clone() {
+    // fails fast.
+    let credential = read_credential(options.auth.clone()).await?;
+    let mut handle = reach_server(options, remote_forwards, ended, security).await?;
+    match authenticate(&mut handle, &options.user, credential, security).await? {
+        Answer::Accepted => Ok(handle),
+        Answer::Refused(_) => Err(Error::Auth(options.user.clone())),
+    }
+}
+
+/// Make ready what `auth` is sent as: a key file is read (and decrypted) off
+/// the async threads, as that is file I/O and a deliberately slow KDF.
+async fn read_credential(auth: SshAuth) -> Result<Credential> {
+    Ok(match auth {
         SshAuth::Password(password) => Credential::Password(password),
         SshAuth::KeyFile { path, passphrase } => {
             let loading = move || load_key(&path, passphrase.as_deref());
@@ -854,8 +992,54 @@ async fn login(
         }
         SshAuth::Agent { socket } => Credential::Agent(socket),
         SshAuth::None => Credential::None,
-    };
+    })
+}
 
+/// What the server said to one way of logging in.
+enum Answer {
+    Accepted,
+    /// Not this way. With the ways it would go on with, if it named any.
+    Refused(Option<MethodSet>),
+}
+
+/// Offer `credential` on a connection that is not logged in yet. It can be
+/// called again with another one after a refusal.
+async fn authenticate(
+    handle: &mut Handle<Client>,
+    user: &str,
+    credential: Credential,
+    security: &security::Shared,
+) -> Result<Answer> {
+    let result = match credential {
+        Credential::Password(password) => handle.authenticate_password(user, password).await,
+        Credential::Key(key) => {
+            let algorithm = key.algorithm();
+            let hash = rsa_hash(handle, algorithm.clone()).await?;
+            security.login_key(&algorithm);
+            let key = PrivateKeyWithHashAlg::new(key, hash);
+            handle.authenticate_publickey(user, key).await
+        }
+        Credential::Agent(socket) => {
+            return Ok(match agent_auth(handle, user, socket, security).await? {
+                true => Answer::Accepted,
+                false => Answer::Refused(None),
+            });
+        }
+        Credential::None => handle.authenticate_none(user).await,
+    };
+    Ok(match result.map_err(ssh_error)? {
+        AuthResult::Success => Answer::Accepted,
+        AuthResult::Failure { remaining_methods, .. } => Answer::Refused(Some(remaining_methods)),
+    })
+}
+
+/// Open the connection and check the host key, without logging in.
+async fn reach_server(
+    options: &SshOptions,
+    remote_forwards: &RemoteForwards,
+    ended: &Ended,
+    security: &security::Shared,
+) -> Result<Handle<Client>> {
     let known_hosts = match options.known_hosts.clone() {
         None => String::new(),
         Some(path) => {
@@ -905,41 +1089,21 @@ async fn login(
         }
         (None, None) => Box::pin(client::connect(config, address, handler)),
     };
-    let mut handle = match tokio::time::timeout(options.connect_timeout, connecting).await {
-        Err(_) => return Err(Error::Timeout(format!("{}:{}", options.host, options.port))),
+    match tokio::time::timeout(options.connect_timeout, connecting).await {
+        Err(_) => Err(Error::Timeout(format!("{}:{}", options.host, options.port))),
         Ok(Err(e)) => {
             let refused = refused.lock().unwrap_or_else(|e| e.into_inner()).take();
-            return Err(refused.unwrap_or_else(|| match e {
+            Err(refused.unwrap_or_else(|| match e {
                 russh::Error::NoCommonAlgo { kind: russh::AlgorithmKind::Kex, .. }
                     if options.post_quantum_only =>
                 {
                     Error::NotPostQuantum
                 }
                 e => ssh_error(e),
-            }));
+            }))
         }
-        Ok(Ok(handle)) => handle,
-    };
-
-    let user = options.user.as_str();
-    let authenticated = match credential {
-        Credential::Password(password) => {
-            handle.authenticate_password(user, password).await.map_err(ssh_error)?.success()
-        }
-        Credential::Key(key) => {
-            let algorithm = key.algorithm();
-            let hash = rsa_hash(&handle, algorithm.clone()).await?;
-            security.login_key(&algorithm);
-            let key = PrivateKeyWithHashAlg::new(key, hash);
-            handle.authenticate_publickey(user, key).await.map_err(ssh_error)?.success()
-        }
-        Credential::Agent(socket) => agent_auth(&mut handle, user, socket, security).await?,
-        Credential::None => handle.authenticate_none(user).await.map_err(ssh_error)?.success(),
-    };
-    if !authenticated {
-        return Err(Error::Auth(options.user.clone()));
+        Ok(Ok(handle)) => Ok(handle),
     }
-    Ok(handle)
 }
 
 async fn run(
@@ -1863,6 +2027,24 @@ mod tests {
         let auth = SshAuth::Password("wrong".into());
         let options = SshOptions { auth, ..options(port, key) };
         assert!(matches!(connect(options).await, Err(Error::Auth(user)) if user == USER));
+    }
+
+    #[tokio::test]
+    async fn one_connection_takes_one_way_of_logging_in_after_the_other() {
+        let (client_key, other_key) = (KeyFile::new(None), KeyFile::new(None));
+        let (port, key) = start_server_for(Some(other_key.public.clone())).await;
+        let mut pending = reach(options(port, key)).await.unwrap();
+        assert!(!pending.is_worn() && pending.takes_keys());
+        let refused = |result| matches!(result, Err(Error::Auth(user)) if user == USER);
+        assert!(refused(pending.log_in(SshAuth::None).await));
+        assert!(!pending.is_worn(), "asking with nothing is not a refused try");
+        assert!(refused(pending.log_in(client_key.auth(None)).await));
+        assert!(refused(pending.log_in(SshAuth::Password("wrong".into())).await));
+        assert!(pending.is_worn() && pending.takes_keys() && !pending.is_closed());
+        pending.log_in(SshAuth::Password(PASSWORD.into())).await.unwrap();
+        assert!(matches!(&pending.options().auth, SshAuth::Password(p) if p == PASSWORD));
+        let mut session = pending.shell().await.unwrap();
+        wait_for(&mut session, "ready 100x30").await;
     }
 
     #[tokio::test]

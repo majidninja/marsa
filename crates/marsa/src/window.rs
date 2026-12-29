@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::SystemTime;
 
@@ -21,7 +21,7 @@ use marsa_core::transport::shell::{self, ShellOptions};
 use marsa_core::transport::ssh::hop::Via;
 use marsa_core::tunnel::SavedTunnel;
 use marsa_core::zmodem::Start;
-use marsa_core::{CloseReason, Profile, ProfileFile, Session, Snippet, Target};
+use marsa_core::{CloseReason, Input, Profile, ProfileFile, Session, Snippet, Target};
 use marsa_term::{Modes, MouseMode, Search, SelectionKind, Terminal};
 use tokio::runtime::Handle;
 
@@ -596,6 +596,9 @@ enum Place {
     Restart(u64),
     /// The same, tried by itself: no questions are asked.
     Retry(u64),
+    /// In the pane with this id, put up when the connection was asked for
+    /// and waiting for it since.
+    Fill(u64),
 }
 
 /// A connection made off the UI thread.
@@ -772,6 +775,12 @@ fn profile_name(origin: &Origin) -> Option<&str> {
 
 /// What a tab holds: a pane and the state of the mouse and search over it.
 struct Term {
+    /// Whether the pane is on the window now: in the tab that is open, and
+    /// not behind the start page. Read by the pane's waker.
+    shown: Arc<AtomicBool>,
+    /// The connection is still being made: the pane was put up at the
+    /// click and says so, and `fill` gives it the session.
+    opening: bool,
     pane: Pane,
     origin: Origin,
     /// The button whose press was reported to the program, until released.
@@ -1011,15 +1020,17 @@ impl Term {
         static NEXT_ID: AtomicU64 = AtomicU64::new(0);
         let wake = ctx.clone();
         let miftah = Watch::new(Arc::new(KeychainStore::new()), move || wake.request_repaint());
-        let ctx = ctx.clone();
         // VNC mostly shares a screen that others look at too.
         let size_of_desktop = match origin_target(&origin) {
             Some(Target::Rdp { .. }) => desktop_view::Size::Follow,
             _ => desktop_view::Size::Fit,
         };
-        let pane = Pane::start(session, size, runtime, move || ctx.request_repaint(), expect);
+        let shown = Arc::new(AtomicBool::new(true));
+        let pane = Pane::start(session, size, runtime, waker(ctx, &shown), expect);
         Term {
             miftah,
+            shown,
+            opening: false,
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             dropped: None,
             pane,
@@ -1095,6 +1106,23 @@ impl Term {
             None => RECONNECT_HINT.to_owned(),
         };
         self.pane.note(&format!("{what}. {next}"));
+    }
+}
+
+/// How often the window is drawn for the output of panes that are not on
+/// it (in another tab, or behind the start page): their tab's name and marks
+/// follow at this pace, and nothing else of them is to be seen.
+const HIDDEN_PACE: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// What a pane calls when its session has something new: draw the window
+/// now if the pane is on it (`shown`), else within [`HIDDEN_PACE`]. A busy
+/// program in a tab nobody looks at then costs four frames a second, not
+/// one for each piece of its output.
+fn waker(ctx: &egui::Context, shown: &Arc<AtomicBool>) -> impl Fn() + Send + 'static {
+    let (ctx, shown) = (ctx.clone(), shown.clone());
+    move || match shown.load(Ordering::Relaxed) {
+        true => ctx.request_repaint(),
+        false => ctx.request_repaint_after(HIDDEN_PACE),
     }
 }
 
@@ -1463,6 +1491,12 @@ impl eframe::App for App {
         drop(self.tabs.close_where(Layout::is_empty));
         self.follow_tmux(ctx);
         self.take_opened(ctx);
+        let on_window = (!self.home_shown).then(|| self.tabs.active());
+        for (index, tab) in self.tabs.iter().enumerate() {
+            for term in tab.item.leaves() {
+                term.shown.store(on_window == Some(index), Ordering::Relaxed);
+            }
+        }
         // A tab that just opened is shown; with none left, the start page is.
         if self.tabs.len() > self.tab_count {
             self.home_shown = false;
@@ -2590,8 +2624,9 @@ const TAB_LIST_WIDTH: f32 = 34.0;
 
 impl App {
     /// Make a session as `origin` says and put it at `place`. The local
-    /// shell starts at once; a profile connects off the UI thread and is
-    /// placed by `take_opened` when it is ready.
+    /// shell starts at once. A profile connects off the UI thread: its pane
+    /// is put up now, saying that it connects, and `take_opened` gives it
+    /// the session when that is ready (a desktop's pane is put up then).
     fn open(&mut self, ctx: &egui::Context, origin: Origin, place: Place) {
         let size = self.size;
         let x11 = x11_for(&self.profiles, &origin);
@@ -2608,19 +2643,61 @@ impl App {
             Origin::Quick { ref target, .. } => (None, target.clone()),
         };
         self.connecting += 1;
+        let desktop = matches!(profile.1, Target::Vnc { .. } | Target::Rdp { .. });
+        let (place, waiting) = match place {
+            Place::NewTab | Place::After(_) | Place::Split(_) if !desktop => {
+                // A session nothing comes from, until the real one is there.
+                let (session, backend) = Session::channel();
+                let mut term = Term::new(session, origin.clone(), &self.runtime, ctx, size, None);
+                term.opening = true;
+                let name = match &origin {
+                    Origin::Profile { name, .. } | Origin::Quick { text: name, .. } => {
+                        name.as_str()
+                    }
+                    Origin::LocalShell => "the shell",
+                };
+                term.pane.note(&format!("Connecting to {name}..."));
+                let id = term.id;
+                self.place(term, place);
+                (Place::Fill(id), Some(backend))
+            }
+            place => (place, None),
+        };
         let sender = self.opened.0.clone();
         let asker = self.asker.clone();
         let ctx = ctx.clone();
         self.runtime.spawn(async move {
             let (name, target) = profile;
-            // Nobody watches an automatic retry: it asks no questions.
-            let (result, asked) = match place {
-                Place::Retry(_) => {
-                    let silent = saved::Silent::default();
-                    let result = open::connect(name.as_deref(), &target, x11, size, &silent).await;
-                    (result, silent.asked())
+            let connecting = async {
+                // Nobody watches an automatic retry: it asks no questions.
+                match place {
+                    Place::Retry(_) => {
+                        let silent = saved::Silent::default();
+                        let result =
+                            open::connect(name.as_deref(), &target, x11, size, &silent).await;
+                        (result, silent.asked())
+                    }
+                    _ => (open::connect(name.as_deref(), &target, x11, size, &asker).await, false),
                 }
-                _ => (open::connect(name.as_deref(), &target, x11, size, &asker).await, false),
+            };
+            let (result, asked) = match waiting {
+                None => connecting.await,
+                Some(mut backend) => {
+                    tokio::pin!(connecting);
+                    loop {
+                        tokio::select! {
+                            done = &mut connecting => break done,
+                            // What is typed meanwhile goes nowhere. A pane
+                            // closed meanwhile wants no session: the
+                            // connection is given up.
+                            input = backend.input.recv() => {
+                                if matches!(input, Some(Input::Close) | None) {
+                                    break (Err(String::new()), false);
+                                }
+                            }
+                        }
+                    }
+                }
             };
             // The window may be gone already: then nobody wants the session.
             let _ = sender.send(Opened { origin, place, size, result, asked });
@@ -2634,6 +2711,10 @@ impl App {
             self.connecting = self.connecting.saturating_sub(1);
             if let Place::Restart(id) | Place::Retry(id) = opened.place {
                 self.restart(ctx, id, opened.result, opened.asked);
+                continue;
+            }
+            if let Place::Fill(id) = opened.place {
+                self.fill(ctx, id, opened.result);
                 continue;
             }
             match opened.result {
@@ -2677,6 +2758,55 @@ impl App {
         terms.find(|term| term.id == id)
     }
 
+    /// The connection pane `id` was put up for is there: run the session in
+    /// it. If it could not be made, the pane goes and a notice says why. A
+    /// pane closed meanwhile drops the session.
+    fn fill(
+        &mut self,
+        ctx: &egui::Context,
+        id: u64,
+        result: Result<(Session, ssh::Tunnels), String>,
+    ) {
+        let runtime = self.runtime.clone();
+        let profiles = self.profiles.clone();
+        let Some(term) = self.term_mut(id) else { return };
+        term.opening = false;
+        match result {
+            Ok((session, tunnels)) => {
+                let expect = expect_for(&profiles, &term.origin);
+                let ending = line_ending_for(&profiles, &term.origin);
+                let log = match &term.origin {
+                    Origin::Profile { log, .. } => *log,
+                    _ => None,
+                };
+                // The session starts on an empty screen, as it always did.
+                term.pane.with_screen_mut(|screen| screen.feed(b"\x1b[H\x1b[2J"));
+                let wake = waker(ctx, &term.shown);
+                term.pane.restart(session, &runtime, wake, expect);
+                term.pane.set_line_ending(ending);
+                if let Some(format) = log {
+                    term.start_log(format, ctx);
+                }
+                term.set_tunnels(tunnels);
+                self.notice = None;
+                if self.appearance.sftp == SftpPanel::Auto {
+                    self.open_sftp(ctx, id);
+                }
+            }
+            Err(e) => {
+                let name = match &term.origin {
+                    Origin::Profile { name, .. } | Origin::Quick { text: name, .. } => name.clone(),
+                    Origin::LocalShell => "the shell".to_owned(),
+                };
+                self.notice = Some(format!("Cannot open {name}: {e}"));
+                for tab in self.tabs.iter_mut() {
+                    drop(tab.item.close_where(|term: &Term| term.id == id));
+                }
+                drop(self.tabs.close_where(Layout::is_empty));
+            }
+        }
+    }
+
     /// A reconnect of pane `id` ended: run the new session there, or say
     /// why not. A pane closed meanwhile drops the new session.
     /// `asked`: an automatic try needed an answer, so the next one waits
@@ -2695,9 +2825,9 @@ impl App {
         let Some(term) = self.term_mut(id) else { return };
         match result {
             Ok((session, tunnels)) => {
-                let ctx = ctx.clone();
                 let expect = expect_for(&profiles, &term.origin);
-                term.pane.restart(session, &runtime, move || ctx.request_repaint(), expect);
+                let wake = waker(ctx, &term.shown);
+                term.pane.restart(session, &runtime, wake, expect);
                 term.pane.note("Reconnected");
                 term.miftah.reset();
                 term.set_tunnels(tunnels);
@@ -3001,7 +3131,7 @@ impl App {
         let mut due = Vec::new();
         for term in tab.item.leaves_mut() {
             let busy = term.dropped.is_some_and(|dropped| dropped.reconnecting);
-            if busy || term.origin == Origin::LocalShell {
+            if busy || term.opening || term.origin == Origin::LocalShell {
                 continue;
             }
             // The old session goes now: it takes no typing meanwhile.
@@ -3019,8 +3149,8 @@ impl App {
 
     fn place(&mut self, term: Term, place: Place) {
         match place {
-            // Handled by `restart`.
-            Place::Restart(_) | Place::Retry(_) => drop(term),
+            // Handled by `restart` and `fill`.
+            Place::Restart(_) | Place::Retry(_) | Place::Fill(_) => drop(term),
             Place::NewTab => self.tabs.open(Layout::new(term)),
             Place::After(index) => {
                 self.tabs.select(index);

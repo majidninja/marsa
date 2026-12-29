@@ -94,6 +94,9 @@ pub fn install(ctx: &egui::Context) {
         spacing.window_margin = egui::Margin::same(14);
         spacing.interact_size.y = 24.0;
         spacing.scroll.floating = true;
+        // Menus and popups are there at once: egui fades them in over a
+        // tenth of a second, which reads as the window being slow.
+        style.animation_time = 1.0 / 60.0;
     });
 }
 

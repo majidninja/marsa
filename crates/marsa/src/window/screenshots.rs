@@ -19,7 +19,7 @@ use crate::palette::{Command, Palette};
 use crate::sftp_hosts::Hosts;
 use crate::sftp_view::SftpView;
 use crate::style::icon;
-use crate::window::{App, Origin, Place};
+use crate::window::{App, Origin, Place, Term};
 
 /// Window size of the pictures, in points.
 const SIZE: [f32; 2] = [1280.0, 800.0];
@@ -38,6 +38,76 @@ fn save(harness: &mut Harness<'_, App>, dir: &Path, name: &str) {
     let path = dir.join(format!("{name}.png"));
     image.save(&path).expect("write the picture");
     eprintln!("wrote {}", path.display());
+}
+
+/// A tab is there from the moment its connection is asked for and says that
+/// it connects; the session runs in it once that is there. A connection that
+/// cannot be made takes the tab away again and says why, and closing the tab
+/// meanwhile gives the connection up.
+#[test]
+#[ignore = "draws the window on a GPU; run it with --ignored"]
+fn a_tab_opens_at_once_and_is_filled_when_connected() {
+    use std::io::Write;
+    use std::net::TcpListener;
+
+    let runtime = tokio::runtime::Runtime::new().expect("start tokio");
+    let handle = runtime.handle().clone();
+    let mut harness = Harness::builder()
+        .with_size(SIZE)
+        .wgpu()
+        .build_eframe(|cc| App::create(cc, handle).expect("start the app"));
+    let ctx = harness.ctx.clone();
+    settle(&mut harness);
+    let before = harness.state().tabs.len();
+    let origin = |host: &str, port| {
+        let target = Target::Tcp { host: host.into(), port, proxy: None };
+        Origin::Quick { text: format!("tcp {host}:{port}"), target }
+    };
+    let focused = |app: &App| {
+        let term = app.tabs.current().and_then(|tab| tab.item.focused()).expect("a pane");
+        (term.opening, term.pane.with_screen(|screen| screen.text()))
+    };
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("listen");
+    let port = listener.local_addr().expect("the port").port();
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("a connection");
+        stream.write_all(b"hello from the server\r\n").expect("send");
+        std::thread::sleep(Duration::from_secs(30));
+    });
+    harness.state_mut().open(&ctx, origin("127.0.0.1", port), Place::NewTab);
+    let app = harness.state();
+    assert_eq!(app.tabs.len(), before + 1, "the tab is there before the connection");
+    let (opening, text) = focused(app);
+    assert!(opening && text.contains("Connecting to tcp 127.0.0.1"), "{text}");
+    settle(&mut harness);
+    let app = harness.state();
+    let (opening, text) = focused(app);
+    assert_eq!((app.tabs.len(), opening, app.connecting), (before + 1, false, 0));
+    assert!(text.contains("hello from the server") && !text.contains("Connecting"), "{text}");
+
+    // Nothing listens on this port any more.
+    let gone = TcpListener::bind("127.0.0.1:0").expect("listen");
+    let port = gone.local_addr().expect("the port").port();
+    drop(gone);
+    harness.state_mut().open(&ctx, origin("127.0.0.1", port), Place::NewTab);
+    assert_eq!(harness.state().tabs.len(), before + 2);
+    settle(&mut harness);
+    let app = harness.state();
+    assert_eq!((app.tabs.len(), app.connecting), (before + 1, 0));
+    let notice = app.notice.clone().unwrap_or_default();
+    assert!(notice.starts_with("Cannot open tcp 127.0.0.1"), "{notice}");
+
+    // An address nothing answers from: the connection would hang.
+    harness.state_mut().open(&ctx, origin("192.0.2.1", 7), Place::NewTab);
+    let app = harness.state_mut();
+    assert_eq!((app.tabs.len(), app.connecting), (before + 2, 1));
+    for tab in app.tabs.iter_mut() {
+        drop(tab.item.close_where(|term: &Term| term.opening));
+    }
+    settle(&mut harness);
+    let app = harness.state();
+    assert_eq!((app.tabs.len(), app.connecting), (before + 1, 0), "given up with the tab");
 }
 
 /// The start page with servers watched, on readings made up here (no

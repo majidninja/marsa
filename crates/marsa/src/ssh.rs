@@ -2,8 +2,8 @@
 //! command line and `~/.ssh/config`, then open the session.
 //!
 //! Login methods are tried in the order OpenSSH uses: the agent, key files,
-//! then a password typed by the user. Each try is a connection of its own,
-//! because the transport takes one method per connection.
+//! then a password typed by the user. They are tried one after the other on
+//! one connection, which is opened again only if the server ended it.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,7 +15,7 @@ use marsa_core::sftp::Sftp;
 use marsa_core::ssh_config::{self, HostConfig, Query};
 use marsa_core::transport::mosh;
 use marsa_core::transport::ssh::hop::Via;
-use marsa_core::transport::ssh::{self as transport, Running, SshAuth, SshOptions};
+use marsa_core::transport::ssh::{self as transport, Pending, Running, SshAuth, SshOptions};
 use marsa_core::tunnel::Spec;
 use marsa_core::{Error, Session, known_hosts};
 
@@ -350,10 +350,12 @@ pub async fn hop<A: Ask + Sync + ?Sized>(
     options.via = Some(via.clone());
     let name = format!("ssh://{}@{}:{}", options.user, options.host, options.port);
     let saved = Saved::new(Arc::new(KeychainStore::new()), name);
-    let typed = match &hop.password {
+    let typed: Result<transport::Connection, Error> = match &hop.password {
         Some(password) => {
+            let door = Door::new(&options, ask);
             let auth = SshAuth::Password(password.expose().to_owned());
-            try_auth::<transport::Connection, A>(&options, auth, ask).await
+            let result = door.log_in(auth).await;
+            door.opened(result).await
         }
         None => Err(Error::Auth(options.user.clone())),
     };
@@ -363,7 +365,12 @@ pub async fn hop<A: Ask + Sync + ?Sized>(
         // whose key this computer knows, or the person accepts here.
         Err(Error::Auth(_)) => {
             let options = SshOptions { trusted_host_keys: Vec::new(), ..options };
-            try_password(&options, &saved, ask).await
+            let door = Door::new(&options, ask);
+            let result = match door.log_in(SshAuth::None).await {
+                Err(Error::Auth(_)) => try_password(&door, &saved).await,
+                result => result,
+            };
+            door.opened(result).await
         }
         result => result,
     };
@@ -419,26 +426,27 @@ pub async fn copier<A: Ask + Sync + ?Sized>(
     login::<transport::Connection, A>(target, route, None, None, (80, 24), ask, None).await
 }
 
+/// What a login opens: a shell session, SFTP, or a connection for copies.
+pub trait Opened: Sized + Send {
+    /// On the connection `pending`, where a login was just accepted.
+    fn open(pending: Pending) -> impl Future<Output = Result<Self, Error>> + Send;
+}
+
 impl Opened for transport::Connection {
-    fn open(options: SshOptions) -> impl Future<Output = Result<Self, Error>> + Send {
-        transport::open(options)
+    fn open(pending: Pending) -> impl Future<Output = Result<Self, Error>> + Send {
+        pending.connection()
     }
 }
 
-/// What a login opens: a shell session, SFTP, or a connection for copies.
-pub trait Opened: Sized + Send {
-    fn open(options: SshOptions) -> impl Future<Output = Result<Self, Error>> + Send;
-}
-
 impl Opened for Session {
-    fn open(options: SshOptions) -> impl Future<Output = Result<Self, Error>> + Send {
-        transport::connect(options)
+    fn open(pending: Pending) -> impl Future<Output = Result<Self, Error>> + Send {
+        pending.shell()
     }
 }
 
 impl Opened for Sftp {
-    fn open(options: SshOptions) -> impl Future<Output = Result<Self, Error>> + Send {
-        transport::sftp(options)
+    fn open(pending: Pending) -> impl Future<Output = Result<Self, Error>> + Send {
+        pending.sftp()
     }
 }
 
@@ -448,8 +456,65 @@ impl Opened for Sftp {
 struct Checked(SshOptions);
 
 impl Opened for Checked {
-    async fn open(options: SshOptions) -> Result<Self, Error> {
-        transport::open(options.clone()).await.map(|_| Checked(options))
+    async fn open(pending: Pending) -> Result<Self, Error> {
+        Ok(Checked(pending.options().clone()))
+    }
+}
+
+/// The connection a login is tried on: opened by the first try, and used by
+/// each one after it, so a refused key or password does not cost a new
+/// connection. It is opened again only when the server has ended it.
+struct Door<'a, A: ?Sized> {
+    options: &'a SshOptions,
+    ask: &'a A,
+    pending: tokio::sync::Mutex<Option<Pending>>,
+}
+
+impl<'a, A: Ask + Sync + ?Sized> Door<'a, A> {
+    fn new(options: &'a SshOptions, ask: &'a A) -> Self {
+        Door { options, ask, pending: tokio::sync::Mutex::new(None) }
+    }
+
+    /// Try one way of logging in. [`Error::Auth`]: not this way.
+    async fn log_in(&self, auth: SshAuth) -> Result<(), Error> {
+        let mut pending = self.pending.lock().await;
+        let mut again = true;
+        loop {
+            let open = match pending.take() {
+                Some(open) if !open.is_closed() => open,
+                _ => reach(self.options, self.ask).await?,
+            };
+            let open = pending.insert(open);
+            let worn = open.is_worn();
+            match open.log_in(auth.clone()).await {
+                // The server's own answer, or a key file that was not sent.
+                Err(e @ (Error::Auth(_) | Error::KeyFile { .. } | Error::KeyEncrypted { .. })) => {
+                    return Err(e);
+                }
+                // A server allows a number of refused tries and some time
+                // on one connection, then ends it. What it would say to
+                // this try is only known on a new one.
+                Err(_) if worn && again && open.is_closed() => {
+                    again = false;
+                    *pending = None;
+                }
+                result => return result,
+            }
+        }
+    }
+
+    /// Whether offering a key can work, as far as the server has said.
+    async fn takes_keys(&self) -> bool {
+        self.pending.lock().await.as_ref().is_none_or(Pending::takes_keys)
+    }
+
+    /// What the login was for, when `result` says it was accepted.
+    async fn opened<T: Opened>(self, result: Result<(), Error>) -> Result<T, Error> {
+        result?;
+        match self.pending.into_inner() {
+            Some(pending) => T::open(pending).await,
+            None => Err(Error::Auth(self.options.user.clone())),
+        }
     }
 }
 
@@ -548,14 +613,24 @@ async fn login<T: Opened, A: Ask + Sync + ?Sized>(
     let saved = Saved::new(Arc::new(KeychainStore::new()), name);
     let options = &options;
 
-    for method in plan.methods {
-        let result = match method {
-            Method::Agent => try_auth(options, SshAuth::Agent { socket: None }, ask).await,
-            Method::Key(path) => try_key(options, &saved, path, ask).await,
-            Method::Password => try_password(options, &saved, ask).await,
+    let door = Door::new(options, ask);
+    // First with nothing at all, as OpenSSH does. It reaches the server and
+    // settles its host key, so that an unreachable or untrusted host fails
+    // without a password question, and the refusal names the ways the
+    // server takes. A server that lets anybody in needs nothing more.
+    let ways = std::iter::once(None).chain(plan.methods.into_iter().map(Some));
+    for way in ways {
+        let result = match way {
+            None => door.log_in(SshAuth::None).await,
+            // The server said it takes no keys: offering them only uses up
+            // the tries it allows.
+            Some(Method::Agent | Method::Key(_)) if !door.takes_keys().await => continue,
+            Some(Method::Agent) => door.log_in(SshAuth::Agent { socket: None }).await,
+            Some(Method::Key(path)) => try_key(&door, &saved, path).await,
+            Some(Method::Password) => try_password(&door, &saved).await,
         };
         match result {
-            Ok(session) => return Ok(session),
+            Ok(()) => return door.opened(Ok(())).await.map_err(|e| e.to_string()),
             // Not this way: go on to the next method.
             Err(Error::Auth(_)) => {}
             Err(e @ (Error::Agent(_) | Error::KeyFile { .. } | Error::KeyEncrypted { .. })) => {
@@ -569,17 +644,16 @@ async fn login<T: Opened, A: Ask + Sync + ?Sized>(
 
 /// Log in with a key file. If it is encrypted, the saved passphrase is tried
 /// before the user is asked for one.
-async fn try_key<T: Opened, A: Ask + Sync + ?Sized>(
-    options: &SshOptions,
+async fn try_key<A: Ask + Sync + ?Sized>(
+    door: &Door<'_, A>,
     saved: &Saved,
     path: PathBuf,
-    ask: &A,
-) -> Result<T, Error> {
+) -> Result<(), Error> {
     if let Some(warning) = transport::key_file_warning(&path) {
-        ask.tell(&warning);
+        door.ask.tell(&warning);
     }
     let auth = SshAuth::KeyFile { path: path.clone(), passphrase: None };
-    let name = match try_auth(options, auth, ask).await {
+    let name = match door.log_in(auth).await {
         Err(Error::KeyEncrypted { path }) => path,
         result => return result,
     };
@@ -592,26 +666,18 @@ async fn try_key<T: Opened, A: Ask + Sync + ?Sized>(
         wrong: |e| matches!(e, Error::KeyFile { .. }),
     };
     let attempt = |passphrase| {
-        let auth = SshAuth::KeyFile { path: path.clone(), passphrase: Some(passphrase) };
-        try_auth(options, auth, ask)
+        door.log_in(SshAuth::KeyFile { path: path.clone(), passphrase: Some(passphrase) })
     };
-    let session = saved::login(saved, ask, &question, attempt).await?;
-    session.ok_or(Error::KeyEncrypted { path: name })
+    let accepted = saved::login(saved, door.ask, &question, attempt).await?;
+    accepted.ok_or(Error::KeyEncrypted { path: name })
 }
 
 /// Log in with the saved password, or with one the user types.
-async fn try_password<T: Opened, A: Ask + Sync + ?Sized>(
-    options: &SshOptions,
+async fn try_password<A: Ask + Sync + ?Sized>(
+    door: &Door<'_, A>,
     saved: &Saved,
-    ask: &A,
-) -> Result<T, Error> {
-    // Reach the server and settle its host key first, so that an unreachable
-    // or untrusted host fails without a password question. A server that
-    // lets anybody in needs no password at all.
-    match try_auth(options, SshAuth::None, ask).await {
-        Err(Error::Auth(_)) => {}
-        result => return result,
-    }
+) -> Result<(), Error> {
+    let options = door.options;
     let question = Question {
         kind: SecretKind::Password,
         what: "password",
@@ -619,21 +685,16 @@ async fn try_password<T: Opened, A: Ask + Sync + ?Sized>(
         tries: PASSWORD_TRIES,
         wrong: |e| matches!(e, Error::Auth(_)),
     };
-    let attempt = |password| try_auth(options, SshAuth::Password(password), ask);
-    let session = saved::login(saved, ask, &question, attempt).await?;
-    session.ok_or_else(|| Error::Auth(options.user.clone()))
+    let attempt = |password| door.log_in(SshAuth::Password(password));
+    let accepted = saved::login(saved, door.ask, &question, attempt).await?;
+    accepted.ok_or_else(|| Error::Auth(options.user.clone()))
 }
 
-/// Connect with one login method. A server whose key is not in
+/// Open the connection, without logging in. A server whose key is not in
 /// `known_hosts` is connected to only after the user has seen the
 /// fingerprint and said yes; the key is then recorded.
-async fn try_auth<T: Opened, A: Ask + Sync + ?Sized>(
-    options: &SshOptions,
-    auth: SshAuth,
-    ask: &A,
-) -> Result<T, Error> {
-    let options = SshOptions { auth, ..options.clone() };
-    match T::open(options.clone()).await {
+async fn reach<A: Ask + Sync + ?Sized>(options: &SshOptions, ask: &A) -> Result<Pending, Error> {
+    match transport::reach(options.clone()).await {
         Err(Error::HostKeyUnknown { fingerprint, key }) => {
             // Known by a key of another type, the server was asked for that
             // one and still showed this: not the question of a new server.
@@ -661,7 +722,7 @@ async fn try_auth<T: Opened, A: Ask + Sync + ?Sized>(
             match &options.known_hosts {
                 Some(path) if accepted => {
                     known_hosts::add(path, &options.host, options.port, &key)?;
-                    T::open(options.clone()).await
+                    transport::reach(options.clone()).await
                 }
                 _ => Err(Error::HostKeyUnknown { fingerprint, key }),
             }
