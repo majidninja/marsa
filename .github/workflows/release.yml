@@ -102,6 +102,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo build --release --locked -p marsa
+      # Check: the C runtime is linked in (.cargo/config.toml), so marsa.exe
+      # starts on a Windows without the Visual C++ Redistributable.
+      - shell: pwsh
+        run: |
+          $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes('target/release/marsa.exe'))
+          $found = [regex]::Matches($text, '(?i)(vcruntime\d+(_\d+)?|msvcp\d+|api-ms-win-crt-[a-z0-9-]+)\.dll') |
+            ForEach-Object { $_.Value.ToLower() } | Sort-Object -Unique
+          if ($found) { throw "marsa.exe needs the C runtime as DLLs: $($found -join ', ')" }
+          Write-Host 'ok: marsa.exe needs no C runtime DLLs'
       # marsa.exe is the window; marsa.com, made from it, is the command line.
       - shell: pwsh
         run: packaging/windows/console-copy.ps1 target/release
