@@ -1,0 +1,32 @@
+# Maintainer: Majid Ali <majidninja at users dot noreply dot github dot com>
+
+pkgname=marsa-bin
+pkgver=0.4.4
+pkgrel=1
+pkgdesc="Terminal and remote-access client: SSH, SFTP, tunnels, RDP and VNC desktops, serial, Telnet and local shells"
+arch=('x86_64')
+url="https://github.com/majidninja/marsa"
+license=('GPL-3.0-or-later')
+depends=('glibc' 'hicolor-icon-theme' 'libgcc' 'libgl' 'libxkbcommon' 'zlib')
+optdepends=(
+  'wayland: run on Wayland'
+  'libx11: run on X11'
+  'libxcursor: run on X11'
+  'libxi: run on X11'
+  'vulkan-icd-loader: draw with Vulkan'
+  'org.freedesktop.secrets: saved passwords (GNOME Keyring, KWallet, KeePassXC)'
+  'xorg-xwayland: X11 forwarding on Wayland'
+)
+provides=('marsa')
+conflicts=('marsa')
+options=('!strip' '!debug')
+source=("marsa-$pkgver-x86_64.deb::$url/releases/download/v$pkgver/marsa-linux-x86_64.deb")
+noextract=("marsa-$pkgver-x86_64.deb")
+sha256sums=('744cb0db8c2509d26af440c136eca28a5951005a60a060c34a3b20d22d28bff2')
+
+package() {
+  bsdtar -xOf "$srcdir/marsa-$pkgver-x86_64.deb" data.tar.xz | bsdtar -xf - -C "$pkgdir"
+  install -Dm644 "$pkgdir/usr/share/doc/marsa/THIRD-PARTY-LICENSES.txt" \
+    "$pkgdir/usr/share/licenses/$pkgname/THIRD-PARTY-LICENSES.txt"
+  rm "$pkgdir/usr/share/doc/marsa/copyright"
+}

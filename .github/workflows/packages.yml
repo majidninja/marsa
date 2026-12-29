@@ -1,0 +1,81 @@
+name: packages
+
+# After a release is published: the next version for winget (a pull request
+# at microsoft/winget-pkgs) and for the AUR (marsa-bin). Scoop and Homebrew
+# follow releases from their own repositories.
+#
+# Both jobs always write and check the package; they publish only with their
+# secret (Settings > Secrets and variables > Actions):
+#   WINGET_TOKEN          a personal access token (classic) with only the
+#                         scope public_repo, to push to the winget-pkgs fork
+#                         and open the pull request
+#   AUR_SSH_PRIVATE_KEY   the private half of an SSH key whose public half is
+#                         in the AUR account that owns marsa-bin
+# To run it by hand for a release: Actions > packages > Run workflow.
+on:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release to package, as its tag (v0.4.4)
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  # Which release: the tag the release workflow ran for, or the one typed in.
+  tag:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       startsWith(github.event.workflow_run.head_branch, 'v'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - id: tag
+        env:
+          TAG: ${{ inputs.tag || github.event.workflow_run.head_branch }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a release tag: $TAG"; exit 1; }
+          curl -fsSL -o /dev/null "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/SHA256SUMS" ||
+            { echo "no published release $TAG"; exit 1; }
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+  winget:
+    needs: tag
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        env:
+          TAG: ${{ needs.tag.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: packaging/winget/submit.ps1 $env:TAG
+
+  aur:
+    needs: tag
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 15
+    steps:
+      - run: pacman -Syu --noconfirm --needed git openssh
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - env:
+          TAG: ${{ needs.tag.outputs.tag }}
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+        run: packaging/aur/publish.sh "$TAG"
