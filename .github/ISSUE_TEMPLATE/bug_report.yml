@@ -1,0 +1,87 @@
+name: Bug report
+description: Something in Marsa does not work the way it should
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for taking the time to report this.
+
+        **Security problem?** Please do not report it here. Use
+        [Report a vulnerability](https://github.com/majidninja/marsa/security/advisories/new) instead.
+
+        Before you post, please remove passwords, keys, and any host names or addresses you want to keep private.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you saw, and what you expected instead. Screenshots help.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open an SSH session to ...
+        2. Press ...
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Marsa version
+      description: From `marsa --version`, or the About window.
+      placeholder: "0.4.3"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Linux
+        - Windows
+        - macOS
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: System version and package
+      description: The version of your system, and which download you installed.
+      placeholder: "Fedora 43, .rpm (Wayland, GNOME)"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part of Marsa?
+      multiple: true
+      options:
+        - SSH
+        - SFTP / SCP / file transfer
+        - Tunnels
+        - Miftah (passwords at the prompt)
+        - Remote desktop (RDP / VNC)
+        - Serial / Telnet / raw TCP
+        - Mosh / tmux
+        - Local shell
+        - Terminal (drawing, colours, keys, search)
+        - Start page / session tree
+        - Importing sessions
+        - Installing / updating
+        - Something else
+  - type: input
+    id: server
+    attributes:
+      label: The other end
+      description: If a connection is involved, what you connect to. For SSH, `ssh -V` on the server helps.
+      placeholder: "OpenSSH 10.0 on Debian 13 / Cisco IOS over serial / Windows Server 2025 RDP"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or error text
+      description: Any error message, or output from running `marsa` in a terminal. Check it for secrets first.
+      render: text

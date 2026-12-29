@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/majidninja/marsa/security/advisories/new
+    about: Please report security problems privately, not in a public issue.
+  - name: The manual
+    url: https://github.com/majidninja/marsa/blob/main/docs/manual.md
+    about: How to install Marsa and use each feature.

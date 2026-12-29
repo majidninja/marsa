@@ -1,0 +1,32 @@
+name: Feature request
+description: An idea for something Marsa could do, or do better
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The task or problem behind the idea. This helps more than the solution alone.
+      placeholder: "Every morning I open the same six sessions by hand ..."
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Marsa to do?
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do it today?
+      description: A workaround, or another program that does this well. A link or screenshot is welcome.
+  - type: dropdown
+    id: os
+    attributes:
+      label: Where do you use Marsa?
+      multiple: true
+      options:
+        - Linux
+        - Windows
+        - macOS
