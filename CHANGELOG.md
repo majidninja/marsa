@@ -3,6 +3,29 @@
 All notable changes to Marsa are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## v0.4.3 (2026-12-29)
+
+Faster to connect and lighter on the processor.
+
+- SSH logs in on one connection. Every way of logging in (the agent's keys,
+  a key file, the saved password) used to get a connection of its own, so a
+  profile with a saved password connected three times before the shell was
+  there. Now they are tried one after the other on the same connection, as
+  OpenSSH does; on a link with 64 ms round trips that took about 1.3 s off
+  the 2.8 s a login needed. A server that ends the connection meanwhile (too
+  many refused tries, or a password question left open for long) is
+  connected to again without a word.
+- A server that says it takes no keys is not offered any, and one that wants
+  a key and then a password gets both on its one connection.
+- The tab opens at the click. It says "Connecting to ..." until the session
+  is there; closing it meanwhile gives the connection up. A connection that
+  cannot be made takes the tab away again and says why, as before.
+- Output in a tab that is not shown no longer draws the window for every
+  piece of it: at most four times a second, for the tab's name and marks. A
+  busy program in a background tab had the window drawing about 20 frames a
+  second.
+- Menus and popups are there at once, without fading in.
+
 ## v0.4.2 (2026-12-29)
 
 - The start page asks your servers only when you click "Ping". With "Watch

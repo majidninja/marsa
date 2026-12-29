@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/marsa-core", "crates/marsa", "crates/marsa-drop", "crates/marsa-term"]
 
 [workspace.package]
-version = "0.4.2"
+version = "0.4.3"
 edition = "2024"
 rust-version = "1.94"
 repository = "https://github.com/majidninja/marsa"
