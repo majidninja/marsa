@@ -3,6 +3,16 @@
 All notable changes to Marsa are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## v0.4.2 (2026-12-29)
+
+- The start page asks your servers only when you click "Ping". With "Watch
+  servers" on, it used to connect once to every saved server each time Marsa
+  started; now Marsa connects to none of them by itself. Until you click
+  "Ping" the radar shows the button in its middle.
+- "Watch servers" now only reads the load, memory and disk of servers with an
+  open session. Switching it on or off no longer asks the servers again, and
+  the answers of the last ping stay.
+
 ## v0.4.1 (2026-12-29)
 
 Security: the findings of a review of the code. Update if you connect to servers
