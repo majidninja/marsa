@@ -3,6 +3,17 @@
 All notable changes to Marsa are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## v0.4.4 (2026-12-29)
+
+- Windows: Marsa starts on a computer without the Visual C++ Redistributable.
+  The program needed `vcruntime140.dll`, which a fresh Windows does not have,
+  and would not start there. The C runtime is now part of `marsa.exe` and
+  `marsa.com`, and the release build checks that it stays so.
+- Marsa can be installed with Scoop on Windows
+  (`scoop bucket add majidninja https://github.com/majidninja/scoop-bucket`,
+  then `scoop install marsa`) and with Homebrew on macOS
+  (`brew install --cask majidninja/tap/marsa`).
+
 ## v0.4.3 (2026-12-29)
 
 Faster to connect and lighter on the processor.
