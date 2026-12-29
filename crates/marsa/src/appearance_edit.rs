@@ -337,7 +337,7 @@ fn general(ui: &mut egui::Ui, form: &mut Form) {
         ui.selectable_value(&mut form.start, Start::Home, "the start page");
         ui.selectable_value(&mut form.start, Start::Shell, "a local shell");
     });
-    let text = "On the start page, watch whether the saved servers answer";
+    let text = "On the start page, read the load of servers with an open session";
     ui.checkbox(&mut form.watch_servers, text).on_hover_text(crate::fleet::WATCH_HINT);
     ui.add_space(6.0);
     egui::Grid::new("shell").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {

@@ -106,7 +106,7 @@ bar) with the session tree on the left. It shows:
   answer. A ring instead of a dot means that only the gateway in front of the
   server could be asked (a login such as `me@server@gateway`), or that nothing is
   known. Click a server to connect, or to go to its tab when it is open. "Ping" in
-  its corner asks every server once, also when watching is off.
+  its corner asks every server once; nothing is asked until you click it.
 - **What needs attention**: servers that do not answer, and disks and memory more
   than 90% full.
 - **This computer**: processor (and each core), memory, the disk with your home
@@ -119,10 +119,10 @@ bar) with the session tree on the left. It shows:
   once (taller is slower, red is none) or, while a session to a Linux server is open,
   its processor, memory and disk. USB serial adapters show above them when plugged in.
 
-Watching the servers is off until you click "Start watching" (also in Settings ▸
-General). Marsa then connects once to each server's port and hangs up, without
-logging in; servers may log that. It does so again only when you click "Ping",
-switch watching on again or restart Marsa. While the start page is shown, on servers
+Marsa asks the servers only when you click "Ping": it then connects once to each
+server's port and hangs up, without logging in; servers may log that. It never does
+so by itself, not when it starts either. With "Watch servers" on (also in Settings ▸
+General; off at first), while the start page is shown, on servers
 with an open session it reads `/proc` and `df` every 5 seconds over the same
 connection; nothing is installed, and logins through a gateway are left alone.
 Servers behind a jump host or a proxy are not asked. To open a local shell instead
@@ -878,7 +878,7 @@ colors = "marsa"            # terminal colours: "marsa" (default), "xterm", "sol
                             # and Windows Terminal JSON ones (a scheme, a list, or settings.json)
                             # ([[appearance.scheme]], chosen with custom_colors = "name")
 start = "home"              # at start: "home" (the start page, default) or "shell"
-watch_servers = true        # the start page looks whether the saved servers answer (off by default)
+watch_servers = true        # the start page reads the load of servers with an open session (off by default)
 shell = "/usr/bin/fish"     # "Local shell" program; $SHELL (%ComSpec% on Windows) when left out
 shell_args = ["-l"]         # its arguments
 copy_on_select = true       # selected text goes to the clipboard at once (off by default)

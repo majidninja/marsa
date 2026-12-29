@@ -160,8 +160,9 @@ fn home_page_watching_screenshots() {
     let app = harness.state_mut();
     app.appearance.watch_servers = false;
     app.profiles = vec![Profile::new("local", "", target)];
+    app.home.fleet = Default::default();
     settle(&mut harness);
-    assert!(!harness.state().home.fleet.is_shown(false));
+    assert!(!harness.state().home.fleet.is_shown());
     harness.get_by_label_contains("Ping").click();
     harness.run_steps(3);
     let start = std::time::Instant::now();

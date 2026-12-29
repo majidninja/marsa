@@ -35,7 +35,7 @@ pub enum Pick {
     Import,
     /// Ask every server once whether it answers.
     Ping,
-    /// Switch watching the servers on or off.
+    /// Switch reading the load of the open servers on or off.
     Watch(bool),
     /// Open this address in the browser.
     Browse(String),
@@ -77,7 +77,7 @@ const RED: Color32 = Color32::from_rgb(232, 88, 88);
 const AMBER: Color32 = Color32::from_rgb(222, 150, 50);
 
 /// Draw the page; what was clicked, if anything. `watching`: the user
-/// switched on looking at the servers.
+/// switched on reading the load of the servers with an open session.
 pub fn show(
     ui: &mut egui::Ui,
     home: &mut Home,
@@ -92,7 +92,7 @@ pub fn show(
         home.fleet.tick(runtime, &ctx, profiles, open);
     }
     // One turn each time servers are asked, then the radar rests.
-    let shown = home.fleet.is_shown(watching);
+    let shown = home.fleet.is_shown();
     let ago = home.fleet.asked_ago().filter(|_| shown);
     let state = RadarState { shown, looking: home.fleet.is_looking(), ago };
     let asked = ago.map(|ago| ago.as_secs_f32() / TURN);
@@ -485,7 +485,8 @@ fn radar(
         }
     }
 
-    if count > 0 {
+    // Until servers were asked, the button is in the middle instead.
+    if count > 0 && state.shown {
         ping_button(ui, egui::pos2(inside.right(), inside.top() - 26.0), state, pick);
     }
     if !state.shown || count == 0 {
@@ -507,11 +508,11 @@ fn radar(
                 *pick = Some(Pick::New(FormKind::Ssh));
             }
         } else if ui
-            .add(style::primary_button("Start watching"))
-            .on_hover_text(fleet::WATCH_HINT)
+            .add_enabled(!state.looking, style::primary_button("Ping"))
+            .on_hover_text("Connect once to each server's port and hang up (no login).")
             .clicked()
         {
-            *pick = Some(Pick::Watch(true));
+            *pick = Some(Pick::Ping);
         }
     }
 }

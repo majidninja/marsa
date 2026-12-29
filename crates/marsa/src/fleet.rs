@@ -1,6 +1,6 @@
-//! The saved servers as the start page watches them: whether each answers
-//! and how fast, and the load of those with an open session. Only while the
-//! page is shown and the user has switched watching on.
+//! The saved servers as the start page shows them: whether each answers
+//! and how fast (asked only with "Ping"), and the load of those with an open
+//! session (only while the page is shown and watching is switched on).
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -14,9 +14,9 @@ use marsa_core::{Profile, Target};
 use tokio::runtime::Handle;
 
 /// What watching does, for the switch's tooltip.
-pub const WATCH_HINT: &str = "Connect once to each server's port and hang up (no login); again \
-    only with \"Ping\". While the start page is shown, on Linux servers with an open session, also read \
-    load, memory and disk every 5 seconds over that session's connection.";
+pub const WATCH_HINT: &str = "While the start page is shown, on Linux servers with an open session, \
+    read load, memory and disk every 5 seconds over that session's connection. Whether servers answer \
+    is asked only with \"Ping\".";
 
 /// Between two readings of a connected server.
 const VITALS_EVERY: Duration = Duration::from_secs(5);
@@ -63,7 +63,7 @@ struct Shared {
     probing: bool,
     /// When servers were last asked.
     started: Option<Instant>,
-    /// They were asked with the button: shown without watching too.
+    /// They were asked with the button: there are answers to show.
     by_hand: bool,
 }
 
@@ -176,10 +176,12 @@ fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
 }
 
 impl Fleet {
-    /// Start what is due; called while the page is shown and watching is on.
+    /// Read the servers with an open session whose reading is due; called
+    /// while the page is shown and watching is on. It asks no server whether
+    /// it answers: only [`Fleet::ping`] does.
     pub fn tick(&self, runtime: &Handle, ctx: &egui::Context, profiles: &[Profile], open: &Open) {
-        self.ask(runtime, ctx, profiles);
         let mut shared = lock(&self.shared);
+        shared.follow(profiles);
         for profile in profiles {
             let Some(Some(connection)) = open.get(&profile.name) else { continue };
             // A gateway may refuse commands, or record each as a session.
@@ -220,7 +222,7 @@ impl Fleet {
         }
     }
 
-    /// Ask every server once, now, whether watching is on or not.
+    /// Ask every server once, now: the "Ping" button.
     pub fn ping(&self, runtime: &Handle, ctx: &egui::Context, profiles: &[Profile]) {
         if self.is_looking() {
             return;
@@ -230,23 +232,15 @@ impl Fleet {
         self.ask(runtime, ctx, profiles);
     }
 
-    /// Watching was switched on or off: ask again if it is on, and show
-    /// nothing if it is off.
-    pub fn switched(&self) {
-        self.look_again();
-        lock(&self.shared).by_hand = false;
-    }
-
     fn look_again(&self) {
         for server in lock(&self.shared).servers.values_mut() {
             server.asked = false;
         }
     }
 
-    /// Whether there are answers to show: servers are watched, or were
-    /// asked with the button.
-    pub fn is_shown(&self, watching: bool) -> bool {
-        watching || lock(&self.shared).by_hand
+    /// Whether there are answers to show: servers were asked with the button.
+    pub fn is_shown(&self) -> bool {
+        lock(&self.shared).by_hand
     }
 
     /// How long ago servers were last asked.
@@ -258,14 +252,16 @@ impl Fleet {
         lock(&self.shared).probing
     }
 
-    /// Every saved session, in the order of `profiles`. Without `watching`
-    /// or a ping nothing is known but which are open.
+    /// Every saved session, in the order of `profiles`. Without a ping
+    /// nothing is known of whether they answer; the load of the open ones is
+    /// given with `watching`.
     pub fn views(&self, profiles: &[Profile], open: &Open, watching: bool) -> Vec<View> {
         let shared = lock(&self.shared);
         let view = |(index, profile): (usize, &Profile)| {
             let server = shared.servers.get(&profile.name);
             let server = server.filter(|s| s.target.as_ref() == Some(&profile.target));
-            let server = server.filter(|_| watching || shared.by_hand);
+            let read = server.and_then(|s| s.vitals);
+            let server = server.filter(|_| shared.by_hand);
             let is_open = open.contains_key(&profile.name);
             let connection = open.get(&profile.name).and_then(Option::as_ref);
             let connected = connection.is_some_and(|connection| !connection.is_closed());
@@ -280,18 +276,18 @@ impl Fleet {
                 target: profile.target.clone(),
                 reach,
                 history: server.map(|s| s.history.iter().copied().collect()).unwrap_or_default(),
-                vitals: server.and_then(|s| s.vitals).filter(|_| is_open && watching),
+                vitals: read.filter(|_| is_open && watching),
                 open: is_open,
             }
         };
         profiles.iter().enumerate().map(view).collect()
     }
 
-    /// Put in results as if servers had been looked at, for the pictures.
+    /// Put in results as if servers had been asked, for the pictures.
     #[cfg(test)]
     pub fn pretend(&self, profile: &Profile, history: &[Option<f32>], vitals: Option<&str>) {
         let mut shared = lock(&self.shared);
-        shared.started = Some(Instant::now());
+        (shared.started, shared.by_hand) = (Some(Instant::now()), true);
         let reach = match history.last() {
             Some(Some(ms)) => Reach::Up(*ms),
             Some(None) => Reach::Down("no answer".into()),
@@ -440,7 +436,7 @@ mod tests {
     }
 
     #[test]
-    fn watching_finds_a_server_that_answers_and_one_that_does_not() {
+    fn a_ping_finds_a_server_that_answers_and_one_that_does_not() {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let up = listener.local_addr().unwrap().port();
@@ -451,8 +447,13 @@ mod tests {
         let profiles = [Profile::new("up", "", tcp(up)), Profile::new("down", "", tcp(down))];
         let (fleet, open) = (Fleet::default(), Open::new());
         let ctx = egui::Context::default();
+        // Watching alone asks nobody.
+        fleet.tick(runtime.handle(), &ctx, &profiles, &open);
+        assert!(!fleet.is_looking() && !fleet.is_shown());
+        assert_eq!(fleet.views(&profiles, &open, true)[0].reach, Reach::Unknown);
+        lock(&fleet.shared).by_hand = true;
         let look = |profiles: &[Profile]| {
-            fleet.tick(runtime.handle(), &ctx, profiles, &open);
+            fleet.ask(runtime.handle(), &ctx, profiles);
             let start = Instant::now();
             while fleet.is_looking() && start.elapsed() < Duration::from_secs(10) {
                 std::thread::sleep(Duration::from_millis(10));
@@ -465,8 +466,8 @@ mod tests {
         let views = fleet.views(&profiles, &open, true);
         assert!(matches!(views[0].reach, Reach::Up(_)), "{:?}", views[0].reach);
         assert!(matches!(views[1].reach, Reach::Down(_)), "{:?}", views[1].reach);
-        // Switched off, nothing is claimed.
-        assert_eq!(fleet.views(&profiles, &open, false)[0].reach, Reach::Unknown);
+        // The answers stay without watching.
+        assert!(matches!(fleet.views(&profiles, &open, false)[0].reach, Reach::Up(_)));
         // Each is asked once; a new one does not have the others asked again.
         look(&profiles);
         assert_eq!(answers(&profiles), [1, 1]);
@@ -488,7 +489,7 @@ mod tests {
         let mut profiles = [Profile::new("up", "", target)];
         let (fleet, open) = (Fleet::default(), Open::new());
         let ctx = egui::Context::default();
-        assert!(!fleet.is_shown(false));
+        assert!(!fleet.is_shown());
         for times in 1..3 {
             fleet.ping(runtime.handle(), &ctx, &profiles);
             let start = Instant::now();
@@ -499,14 +500,12 @@ mod tests {
             assert!(matches!(view.reach, Reach::Up(_)), "{:?}", view.reach);
             assert_eq!(view.history.len(), times);
         }
-        assert!(fleet.is_shown(false));
+        assert!(fleet.is_shown());
         // An answer is not shown for a profile edited since.
         let before = profiles[0].target.clone();
         profiles[0].target = ssh("elsewhere", 22);
         assert_eq!(fleet.views(&profiles, &open, false)[0].reach, Reach::Unknown);
         profiles[0].target = before;
-        fleet.switched();
-        assert!(!fleet.is_shown(false));
-        assert_eq!(fleet.views(&profiles, &open, false)[0].reach, Reach::Unknown);
+        assert!(matches!(fleet.views(&profiles, &open, false)[0].reach, Reach::Up(_)));
     }
 }

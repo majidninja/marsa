@@ -198,9 +198,9 @@ pub struct Appearance {
     /// own choice (DECSCUSR) wins while it runs.
     #[serde(default, skip_serializing_if = "is_default")]
     pub cursor_blink: bool,
-    /// On the start page, look whether the saved servers answer, and read
-    /// the load of those with an open session. Off by default: Marsa makes
-    /// no network request of its own accord.
+    /// On the start page, read the load of the saved servers with an open
+    /// session. Off by default. Whether servers answer is asked only with
+    /// the page's "Ping" button: Marsa makes no connection of its own accord.
     #[serde(default, skip_serializing_if = "is_default")]
     pub watch_servers: bool,
     /// The colours and words of plain output (`[appearance.colorize]`).
