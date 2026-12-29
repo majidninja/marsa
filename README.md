@@ -186,6 +186,17 @@ security problem? Please [report it privately](SECURITY.md).
 | **Fedora, RHEL 10, openSUSE** | [.rpm](https://github.com/majidninja/marsa/releases/latest/download/marsa-linux-x86_64.rpm) |
 | **Other Linux** | [AppImage](https://github.com/majidninja/marsa/releases/latest/download/marsa-linux-x86_64.AppImage) · [.tar.gz](https://github.com/majidninja/marsa/releases/latest/download/marsa-linux-x86_64.tar.gz) |
 
+Or with a package manager:
+
+```sh
+# Windows (Scoop)
+scoop bucket add majidninja https://github.com/majidninja/scoop-bucket
+scoop install marsa
+
+# macOS (Homebrew)
+brew install --cask majidninja/tap/marsa
+```
+
 Linux and Windows builds are for x86_64. On Linux, Marsa needs glibc 2.35 or later
 (Ubuntu 22.04, Debian 12, RHEL 10 or newer). More in the
 [manual](docs/manual.md#installing).
