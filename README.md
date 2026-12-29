@@ -56,8 +56,10 @@ keys and customer data are worth waiting for. Marsa closes that door now:
 
 You run `su - postgres`, and Marsa already knows whose password is wanted. Press
 Enter and it is typed for you, from your system's keychain. It works for `sudo`,
-`su` and `ssh` inside a session, and in several languages. When a connection drops,
-Marsa reconnects and takes you back to the user you had become.
+`su` and `ssh` inside a session, and in several languages. A prompt is only text
+the server printed, so Enter fills a password only in a session where you saved
+or used it before; anywhere else Marsa says so and waits for Shift+Enter. When a
+connection drops, Marsa reconnects and takes you back to the user you had become.
 [How it works](docs/manual.md#miftah-passwords-inside-a-session)
 
 ### Tunnels you can see
@@ -171,7 +173,8 @@ WindTerm belong to their owners, who have no part in Marsa.</sub>
 
 **Careful with secrets.** Saved passwords live in the operating system's
 keychain, never in Marsa's config files. Unknown host keys are never accepted
-silently. The check for new versions is off until you turn it on.
+silently. The check for new versions is off until you turn it on. Found a
+security problem? Please [report it privately](SECURITY.md).
 
 ## Download
 
