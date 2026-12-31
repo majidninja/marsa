@@ -2403,3 +2403,194 @@ fn tmux_windows_as_tabs() {
     until(&mut harness, "the shell works", |app| text(app, 0).contains("back-5"));
     let _ = std::fs::remove_dir_all(&sockets);
 }
+
+/// The frames of the moving picture at the top of the README: the start page,
+/// a command typed in a tab, a second pane beside it, the SFTP panel, the
+/// command list and the light theme. Nothing here leaves this computer: the
+/// "server" is the local shell with a made-up prompt and made-up output, and
+/// the files are on an in-memory SFTP server.
+///
+/// Skipped unless `MARSA_DEMO` names a folder; run it with `scripts/demo.sh`,
+/// which also makes the GIF from the frames and `frames.txt` (how long each
+/// one is shown, as ffmpeg's concat list).
+#[test]
+#[ignore = "draws the window on a GPU; run by scripts/demo.sh"]
+fn demo_frames() {
+    use std::fmt::Write as _;
+
+    use crate::machine::{Address, Port, Reading};
+
+    let Some(dir) = std::env::var_os("MARSA_DEMO").map(PathBuf::from) else { return };
+    std::fs::create_dir_all(&dir).expect("create the frame folder");
+    let runtime = tokio::runtime::Runtime::new().expect("start tokio");
+    let handle = runtime.handle().clone();
+    let mut harness = Harness::builder()
+        .with_size(SIZE)
+        .wgpu()
+        .build_eframe(|cc| App::create(cc, handle).expect("start the app"));
+    let ctx = harness.ctx.clone();
+
+    let mut list = String::from("ffconcat version 1.0\n");
+    let mut count = 0;
+    let mut frame = |harness: &mut Harness<'_, App>, seconds: f32| {
+        harness.run_steps(3);
+        let image = harness.render().expect("render the window");
+        count += 1;
+        let name = format!("frame-{count:03}.png");
+        image.save(dir.join(&name)).expect("write the frame");
+        let _ = writeln!(list, "file '{name}'\nduration {seconds}");
+    };
+    // A shell that looks like a server: its prompt, its tab title, and two
+    // commands that print what the real ones would. Not kept in the history.
+    let dress = |harness: &mut Harness<'_, App>, place: &str, more: &str| {
+        let line = format!(
+            " unset HISTFILE PROMPT_COMMAND; PS1='{place}:~$ '; {more} \
+             printf '\\033]0;{place}\\007'; clear\r"
+        );
+        term(harness).pane.send(line);
+        settle(harness);
+        // Not a user this one became: the shell was dressed up.
+        term(harness).miftah.forget_trail();
+        settle(harness);
+    };
+    // Typed a key at a time, as the shell echoes it; then Enter.
+    let typed = |harness: &mut Harness<'_, App>,
+                 frame: &mut dyn FnMut(&mut Harness<'_, App>, f32),
+                 command: &str| {
+        for key in command.chars() {
+            term(harness).pane.send(key.to_string());
+            std::thread::sleep(Duration::from_millis(40));
+            frame(harness, 0.07);
+        }
+        frame(harness, 0.4);
+        term(harness).pane.send("\r");
+        settle(harness);
+    };
+
+    // The start page on readings made up here: no server is asked, and this
+    // computer's own addresses and ports stay out of the picture.
+    let app = harness.state_mut();
+    let times: [&[f32]; 6] = [
+        &[1.8, 2.1, 1.7, 2.4, 1.9],
+        &[2.2, 2.0, 9.0, 2.6, 2.3],
+        &[14.0, 12.0, 13.0, 40.0, 12.5],
+        &[0.6, 0.5, 0.7, 0.6, 0.6],
+        &[],
+        &[95.0, 120.0, 88.0, 101.0, 97.0],
+    ];
+    for (profile, times) in app.profiles.iter().zip(times) {
+        let history: Vec<Option<f32>> =
+            (0..30).filter_map(|n| times.get(n % times.len().max(1)).map(|ms| Some(*ms))).collect();
+        if !matches!(profile.target, Target::Serial { .. }) {
+            app.home.fleet.pretend(profile, &history, None);
+        }
+    }
+    let wave = |n: usize, by: f32| (n as f32 / by).sin() * 0.5 + 0.5;
+    let port = |port, program: &str, exposed| {
+        let (program, pid) = (program.to_owned(), 4000 + u32::from(port));
+        Port { port, program, pid, exposed }
+    };
+    let address = |interface: &str, ip: &str| {
+        let ip = ip.parse().expect("an address");
+        Address { ip, interface: interface.to_owned() }
+    };
+    app.home.machine.pretend(Reading {
+        addresses: vec![address("eth0", "192.168.1.20"), address("tun0", "10.8.0.6")],
+        cores: (0..16).map(|n| wave(n * 3, 2.0) * 0.9).collect(),
+        cpu: (0..60).map(|n| 0.15 + 0.5 * wave(n, 6.0) * wave(n, 2.3)).collect(),
+        memory: (19 << 30, 32 << 30),
+        disk: (212 << 30, 500 << 30),
+        received: (0..60).map(|n| 2.0e6 * wave(n, 5.0)).collect(),
+        sent: (0..60).map(|n| 0.6e6 * wave(n, 3.0)).collect(),
+        uptime: Duration::from_secs(273_000),
+        ports: vec![
+            port(3000, "node", true),
+            port(5432, "postgres", false),
+            port(8080, "java", true),
+        ],
+    });
+    app.appearance.watch_servers = true;
+    settle(&mut harness);
+    frame(&mut harness, 2.0);
+
+    let log = "tail() { printf '%s\\n' \
+        '2026-12-16 12:19:58 [INFO] request GET /api/orders 200 in 12ms' \
+        '2026-12-16 12:20:01 [INFO] backup done: 3.4GiB written to /var/backups/db.gz' \
+        '2026-12-16 12:20:07 [WARN] disk usage at 91%, retrying cleanup' \
+        '2026-12-16 12:20:09 [ERROR] connection to 192.168.50.12:5432 refused' \
+        '2026-12-16 12:20:10 [INFO] retry 1 of 3 for db-primary' \
+        '2026-12-16 12:20:12 [INFO] connection to 192.168.50.12:5432 restored'; };";
+    harness.state_mut().run_command(&ctx, Command::NewTab);
+    settle(&mut harness);
+    dress(&mut harness, "deploy@web-1", log);
+    frame(&mut harness, 0.8);
+    typed(&mut harness, &mut frame, "tail -n 6 /var/log/app.log");
+    frame(&mut harness, 2.2);
+
+    let status = "systemctl() { printf '%s\\n' \
+        '* postgresql.service - PostgreSQL database server' \
+        '   Loaded: loaded (/lib/systemd/system/postgresql.service; enabled)' \
+        '   Active: active (running) since Wed 2026-12-16 12:20:11 CET; 2min ago' \
+        ' Main PID: 4127 (postgres)' \
+        '    Tasks: 9 (limit: 4915)' \
+        '   Memory: 212.4M'; };";
+    harness.state_mut().run_command(&ctx, Command::SplitAboveBelow);
+    settle(&mut harness);
+    dress(&mut harness, "postgres@db-primary", status);
+    frame(&mut harness, 0.8);
+    typed(&mut harness, &mut frame, "systemctl status postgresql");
+    frame(&mut harness, 2.2);
+
+    // The files of the server beside its shell.
+    let sftp = runtime.block_on(async {
+        let sftp = marsa_core::sftp::test_client().await;
+        for dir in ["/base", "/log", "/backups"] {
+            sftp.mkdir(dir).await.unwrap();
+        }
+        let files: [(&str, usize); 4] = [
+            ("/pg_hba.conf", 4_900),
+            ("/postgresql.conf", 29_400),
+            ("/orders-2026-12-16.sql.gz", 48_000_000),
+            ("/restore.sh", 1_930),
+        ];
+        for (path, size) in files {
+            sftp.write(path, &vec![b'x'; size]).await.unwrap();
+        }
+        sftp
+    });
+    let id = term(&mut harness).id;
+    let opening = async move { Ok(sftp) };
+    let view = SftpView::opening(runtime.handle(), "postgres@db-primary".into(), opening, || {});
+    let asker = harness.state().asker.clone();
+    let hosts = Hosts::new(view, None, runtime.handle(), asker, || {});
+    harness.state_mut().sftp.insert(id, hosts);
+    settle(&mut harness);
+    frame(&mut harness, 1.2);
+    for (index, range) in [(3, false), (5, true)] {
+        if let Some(view) = harness.state_mut().sftp.get_mut(&id).map(Hosts::shown_mut) {
+            view.browser_mut().click(index, false, range);
+        }
+        frame(&mut harness, 0.7);
+    }
+    frame(&mut harness, 1.2);
+
+    // Every command by name.
+    harness.state_mut().palette = Some(Palette::new());
+    settle(&mut harness);
+    frame(&mut harness, 0.9);
+    for key in "tunnel".chars() {
+        harness.event(egui::Event::Text(key.to_string()));
+        frame(&mut harness, 0.12);
+    }
+    frame(&mut harness, 1.8);
+    harness.state_mut().palette = None;
+
+    harness.state_mut().appearance.theme = ThemeChoice::Light;
+    settle(&mut harness);
+    frame(&mut harness, 2.4);
+
+    // ffmpeg's concat takes the last duration only when the file is named again.
+    let _ = writeln!(list, "file 'frame-{count:03}.png'");
+    std::fs::write(dir.join("frames.txt"), list).expect("write the frame list");
+    eprintln!("wrote {count} frames to {}", dir.display());
+}

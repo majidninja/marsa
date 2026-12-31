@@ -15,10 +15,7 @@ Written in Rust, for Linux, Windows and macOS.
 
 [**Download**](#download) · [**Post-quantum**](#post-quantum-ssh-ready-for-the-computers-of-tomorrow) · [**Compare**](#marsa-mobaxterm-and-windterm) · [**Features**](#features) · [**Manual**](docs/manual.md) · [**Changelog**](CHANGELOG.md)
 
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="docs/images/home-light.png">
-  <img src="docs/images/home.png" alt="Marsa's start page: a radar of the saved servers, this computer's load and listening ports, and a card for each session">
-</picture>
+<img src="docs/images/demo.gif" width="100%" alt="Marsa in 20 seconds: the start page with a radar of the saved servers, a log read on one server, a second pane on another, its files in the SFTP panel beside the shell, the command list, and the light theme">
 
 </div>
 

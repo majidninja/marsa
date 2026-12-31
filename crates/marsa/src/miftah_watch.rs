@@ -599,6 +599,13 @@ impl Watch {
         &self.trail
     }
 
+    /// The pane starts over as a login: for the pictures, where a local
+    /// shell is dressed up as a server.
+    #[cfg(test)]
+    pub fn forget_trail(&mut self) {
+        self.trail = Trail::default();
+    }
+
     /// The servers gone on to with `ssh` from the session's own, in order;
     /// `None` while it is not known where the pane is.
     pub fn hops(&self) -> Option<Vec<Hop>> {
