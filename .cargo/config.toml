@@ -1,4 +1,4 @@
-# Windows: link the C runtime into marsa.exe. Without this the program needs
+# Windows: link the C runtime into wharfterm.exe. Without this the program needs
 # vcruntime140.dll (the Visual C++ Redistributable), which a fresh Windows does
 # not have, and it would not start there. The release workflow checks it.
 # (A RUSTFLAGS environment variable replaces these flags, as in the test

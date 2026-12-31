@@ -1,7 +1,7 @@
 name: packages
 
 # After a release is published: the next version for winget (a pull request
-# at microsoft/winget-pkgs) and for the AUR (marsa-bin). Scoop and Homebrew
+# at microsoft/winget-pkgs) and for the AUR (wharfterm-bin). Scoop and Homebrew
 # follow releases from their own repositories.
 #
 # Both jobs always write and check the package; they publish only with their
@@ -10,7 +10,7 @@ name: packages
 #                         scope public_repo, to push to the winget-pkgs fork
 #                         and open the pull request
 #   AUR_SSH_PRIVATE_KEY   the private half of an SSH key whose public half is
-#                         in the AUR account that owns marsa-bin
+#                         in the AUR account that owns wharfterm-bin
 # To run it by hand for a release: Actions > packages > Run workflow.
 on:
   workflow_run:

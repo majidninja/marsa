@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Make packaging/windows/marsa.ico from packaging/linux/marsa.svg.
+"""Make packaging/windows/wharfterm.ico from packaging/linux/wharfterm.svg.
 
 Run it after changing the SVG and commit the result; needs `rsvg-convert`.
 Sizes below 256 are stored as 32-bit bitmaps, 256 as a PNG, which is what
@@ -11,8 +11,8 @@ import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SVG = ROOT / "packaging/linux/marsa.svg"
-ICO = ROOT / "packaging/windows/marsa.ico"
+SVG = ROOT / "packaging/linux/wharfterm.svg"
+ICO = ROOT / "packaging/windows/wharfterm.ico"
 SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256]
 
 

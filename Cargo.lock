@@ -3339,88 +3339,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "marsa"
-version = "0.4.4"
-dependencies = [
- "arboard",
- "chrono",
- "crossterm",
- "directories",
- "eframe",
- "egui-phosphor",
- "egui_kittest",
- "gethostname",
- "listeners",
- "marsa-core",
- "marsa-drop",
- "marsa-term",
- "png",
- "rand 0.10.3",
- "rfd",
- "russh",
- "sysinfo",
- "tokio",
- "ttf-parser",
- "wgpu",
- "winit",
- "winresource",
-]
-
-[[package]]
-name = "marsa-core"
-version = "0.4.4"
-dependencies = [
- "aes",
- "aes-gcm",
- "argon2",
- "data-encoding",
- "des",
- "directories",
- "futures",
- "getrandom 0.4.3",
- "hmac 0.13.0",
- "ironrdp",
- "ironrdp-tls",
- "ironrdp-tokio",
- "keyring",
- "miniz_oxide 0.9.1",
- "ocb3",
- "portable-pty",
- "rand 0.10.3",
- "russh",
- "russh-sftp",
- "serde",
- "serde_json",
- "sha1",
- "sha2",
- "socket2",
- "thiserror 2.0.21",
- "tokio",
- "tokio-serial",
- "toml",
- "ureq",
- "winreg",
- "zeroize",
-]
-
-[[package]]
-name = "marsa-drop"
-version = "0.4.4"
-dependencies = [
- "raw-window-handle",
- "rustix 1.1.6",
- "wayland-backend",
- "wayland-client",
-]
-
-[[package]]
-name = "marsa-term"
-version = "0.4.4"
-dependencies = [
- "alacritty_terminal",
-]
-
-[[package]]
 name = "md-5"
 version = "0.10.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6958,6 +6876,88 @@ dependencies = [
  "log",
  "thiserror 2.0.21",
  "web-sys",
+]
+
+[[package]]
+name = "wharfterm"
+version = "0.5.0"
+dependencies = [
+ "arboard",
+ "chrono",
+ "crossterm",
+ "directories",
+ "eframe",
+ "egui-phosphor",
+ "egui_kittest",
+ "gethostname",
+ "listeners",
+ "png",
+ "rand 0.10.3",
+ "rfd",
+ "russh",
+ "sysinfo",
+ "tokio",
+ "ttf-parser",
+ "wgpu",
+ "wharfterm-core",
+ "wharfterm-drop",
+ "wharfterm-term",
+ "winit",
+ "winresource",
+]
+
+[[package]]
+name = "wharfterm-core"
+version = "0.5.0"
+dependencies = [
+ "aes",
+ "aes-gcm",
+ "argon2",
+ "data-encoding",
+ "des",
+ "directories",
+ "futures",
+ "getrandom 0.4.3",
+ "hmac 0.13.0",
+ "ironrdp",
+ "ironrdp-tls",
+ "ironrdp-tokio",
+ "keyring",
+ "miniz_oxide 0.9.1",
+ "ocb3",
+ "portable-pty",
+ "rand 0.10.3",
+ "russh",
+ "russh-sftp",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2",
+ "socket2",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-serial",
+ "toml",
+ "ureq",
+ "winreg",
+ "zeroize",
+]
+
+[[package]]
+name = "wharfterm-drop"
+version = "0.5.0"
+dependencies = [
+ "raw-window-handle",
+ "rustix 1.1.6",
+ "wayland-backend",
+ "wayland-client",
+]
+
+[[package]]
+name = "wharfterm-term"
+version = "0.5.0"
+dependencies = [
+ "alacritty_terminal",
 ]
 
 [[package]]

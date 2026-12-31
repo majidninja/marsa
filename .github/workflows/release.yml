@@ -32,25 +32,25 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           prefix-key: v0-rust-ubuntu-22.04
-      - run: cargo build --release --locked -p marsa
+      - run: cargo build --release --locked -p wharfterm
       # Check: the newest glibc the program asks for is 2.35 or older.
       - run: |
-          newest=$(objdump -T target/release/marsa | grep -oE 'GLIBC_[0-9.]+' | sed 's/GLIBC_//' | sort -V | tail -1)
+          newest=$(objdump -T target/release/wharfterm | grep -oE 'GLIBC_[0-9.]+' | sed 's/GLIBC_//' | sort -V | tail -1)
           echo "needs glibc $newest"
           test -n "$newest"
           test "$(printf '%s\n' "$newest" 2.35 | sort -V | tail -1)" = 2.35
       - run: |
-          mkdir -p dist/marsa
-          cp target/release/marsa LICENSE THIRD-PARTY-LICENSES.txt README.md dist/marsa/
-          tar -C dist -czf marsa-linux-x86_64.tar.gz marsa
+          mkdir -p dist/wharfterm
+          cp target/release/wharfterm LICENSE THIRD-PARTY-LICENSES.txt README.md dist/wharfterm/
+          tar -C dist -czf wharfterm-linux-x86_64.tar.gz wharfterm
       # Packaging metadata: [package.metadata.deb] / [package.metadata.generate-rpm]
-      # in crates/marsa/Cargo.toml.
+      # in crates/wharfterm/Cargo.toml.
       - run: cargo install --locked cargo-deb cargo-generate-rpm
-      - run: cargo deb -p marsa --no-build --output marsa-linux-x86_64.deb
-      - run: cargo generate-rpm -p crates/marsa --output marsa-linux-x86_64.rpm
+      - run: cargo deb -p wharfterm --no-build --output wharfterm-linux-x86_64.deb
+      - run: cargo generate-rpm -p crates/wharfterm --output wharfterm-linux-x86_64.rpm
       - run: |
-          dpkg-deb --info marsa-linux-x86_64.deb
-          dpkg-deb --contents marsa-linux-x86_64.deb
+          dpkg-deb --info wharfterm-linux-x86_64.deb
+          dpkg-deb --contents wharfterm-linux-x86_64.deb
       # AppImage: an AppDir with the binary, the desktop file, the icon and
       # packaging/linux/AppRun, packed by appimagetool. The runners have no
       # FUSE, so the tools run extracted (APPIMAGE_EXTRACT_AND_RUN).
@@ -59,15 +59,15 @@ jobs:
           ARCH: x86_64
         run: |
           mkdir -p AppDir/usr/bin AppDir/usr/share/applications
-          mkdir -p AppDir/usr/share/icons/hicolor/scalable/apps AppDir/usr/share/doc/marsa
-          cp LICENSE THIRD-PARTY-LICENSES.txt AppDir/usr/share/doc/marsa/
-          cp target/release/marsa AppDir/usr/bin/
-          cp packaging/linux/marsa.desktop AppDir/
-          cp packaging/linux/marsa.desktop AppDir/usr/share/applications/
-          cp packaging/linux/marsa.svg AppDir/
-          cp packaging/linux/marsa.svg AppDir/usr/share/icons/hicolor/scalable/apps/
+          mkdir -p AppDir/usr/share/icons/hicolor/scalable/apps AppDir/usr/share/doc/wharfterm
+          cp LICENSE THIRD-PARTY-LICENSES.txt AppDir/usr/share/doc/wharfterm/
+          cp target/release/wharfterm AppDir/usr/bin/
+          cp packaging/linux/wharfterm.desktop AppDir/
+          cp packaging/linux/wharfterm.desktop AppDir/usr/share/applications/
+          cp packaging/linux/wharfterm.svg AppDir/
+          cp packaging/linux/wharfterm.svg AppDir/usr/share/icons/hicolor/scalable/apps/
           cp packaging/linux/AppRun AppDir/AppRun
-          chmod 755 AppDir/AppRun AppDir/usr/bin/marsa
+          chmod 755 AppDir/AppRun AppDir/usr/bin/wharfterm
           # A fixed version of the tool and of the part it puts at the
           # start of the AppImage, each checked against its checksum: what
           # was published under a moving tag today is not run tomorrow.
@@ -80,17 +80,17 @@ jobs:
           2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  runtime-x86_64
           SUMS
           chmod 755 appimagetool
-          ./appimagetool --runtime-file runtime-x86_64 AppDir marsa-linux-x86_64.AppImage
-          chmod 755 marsa-linux-x86_64.AppImage
-          ./marsa-linux-x86_64.AppImage --version
+          ./appimagetool --runtime-file runtime-x86_64 AppDir wharfterm-linux-x86_64.AppImage
+          chmod 755 wharfterm-linux-x86_64.AppImage
+          ./wharfterm-linux-x86_64.AppImage --version
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: marsa-linux-x86_64
+          name: wharfterm-linux-x86_64
           path: |
-            marsa-linux-x86_64.tar.gz
-            marsa-linux-x86_64.deb
-            marsa-linux-x86_64.rpm
-            marsa-linux-x86_64.AppImage
+            wharfterm-linux-x86_64.tar.gz
+            wharfterm-linux-x86_64.deb
+            wharfterm-linux-x86_64.rpm
+            wharfterm-linux-x86_64.AppImage
 
   windows:
     runs-on: windows-latest
@@ -101,47 +101,47 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - run: cargo build --release --locked -p marsa
-      # Check: the C runtime is linked in (.cargo/config.toml), so marsa.exe
+      - run: cargo build --release --locked -p wharfterm
+      # Check: the C runtime is linked in (.cargo/config.toml), so wharfterm.exe
       # starts on a Windows without the Visual C++ Redistributable.
       - shell: pwsh
         run: |
-          $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes('target/release/marsa.exe'))
+          $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes('target/release/wharfterm.exe'))
           $found = [regex]::Matches($text, '(?i)(vcruntime\d+(_\d+)?|msvcp\d+|api-ms-win-crt-[a-z0-9-]+)\.dll') |
             ForEach-Object { $_.Value.ToLower() } | Sort-Object -Unique
-          if ($found) { throw "marsa.exe needs the C runtime as DLLs: $($found -join ', ')" }
-          Write-Host 'ok: marsa.exe needs no C runtime DLLs'
-      # marsa.exe is the window; marsa.com, made from it, is the command line.
+          if ($found) { throw "wharfterm.exe needs the C runtime as DLLs: $($found -join ', ')" }
+          Write-Host 'ok: wharfterm.exe needs no C runtime DLLs'
+      # wharfterm.exe is the window; wharfterm.com, made from it, is the command line.
       - shell: pwsh
         run: packaging/windows/console-copy.ps1 target/release
       # The portable build: nothing to install.
       - shell: pwsh
         run: |
-          New-Item -ItemType Directory dist/marsa | Out-Null
-          Copy-Item target/release/marsa.exe, target/release/marsa.com, LICENSE, THIRD-PARTY-LICENSES.txt, README.md dist/marsa/
-          Compress-Archive -Path dist/marsa -DestinationPath marsa-windows-x86_64.zip
-      # The installer: packaging/windows/marsa.wxs built with WiX v5. MSI
+          New-Item -ItemType Directory dist/wharfterm | Out-Null
+          Copy-Item target/release/wharfterm.exe, target/release/wharfterm.com, LICENSE, THIRD-PARTY-LICENSES.txt, README.md dist/wharfterm/
+          Compress-Archive -Path dist/wharfterm -DestinationPath wharfterm-windows-x86_64.zip
+      # The installer: packaging/windows/wharfterm.wxs built with WiX v5. MSI
       # versions are numeric, so a pre-release suffix ("-dev") is dropped.
       - shell: pwsh
         run: |
           dotnet tool install --global wix --version 5.0.2
           wix extension add -g WixToolset.UI.wixext/5.0.2
           $meta = cargo metadata --no-deps --format-version 1 | ConvertFrom-Json
-          $version = ($meta.packages | Where-Object name -eq 'marsa').version
+          $version = ($meta.packages | Where-Object name -eq 'wharfterm').version
           $version = $version.Split('-')[0]
-          wix build packaging/windows/marsa.wxs -arch x64 -ext WixToolset.UI.wixext `
+          wix build packaging/windows/wharfterm.wxs -arch x64 -ext WixToolset.UI.wixext `
             -d "Version=$version" -d "BinDir=$PWD\target\release" -d "RootDir=$PWD" `
-            -o marsa-windows-x86_64.msi
+            -o wharfterm-windows-x86_64.msi
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       # Check: install it without its pages, use it, and remove it again.
       - shell: pwsh
-        run: packaging/windows/check-installer.ps1 marsa-windows-x86_64.msi
+        run: packaging/windows/check-installer.ps1 wharfterm-windows-x86_64.msi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: marsa-windows-x86_64
+          name: wharfterm-windows-x86_64
           path: |
-            marsa-windows-x86_64.zip
-            marsa-windows-x86_64.msi
+            wharfterm-windows-x86_64.zip
+            wharfterm-windows-x86_64.msi
 
   macos:
     runs-on: macos-latest
@@ -154,35 +154,35 @@ jobs:
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - run: cargo build --release --locked -p marsa --target aarch64-apple-darwin
-      - run: cargo build --release --locked -p marsa --target x86_64-apple-darwin
+      - run: cargo build --release --locked -p wharfterm --target aarch64-apple-darwin
+      - run: cargo build --release --locked -p wharfterm --target x86_64-apple-darwin
       # One universal binary for Apple silicon and Intel Macs.
       - run: |
-          mkdir -p dist/marsa
-          lipo -create -output dist/marsa/marsa \
-            target/aarch64-apple-darwin/release/marsa \
-            target/x86_64-apple-darwin/release/marsa
-          lipo -info dist/marsa/marsa
-          cp LICENSE THIRD-PARTY-LICENSES.txt README.md dist/marsa/
-          tar -C dist -czf marsa-macos-universal.tar.gz marsa
-      # Marsa.app (packaging/macos/Info.plist, an icns made from the SVG
+          mkdir -p dist/wharfterm
+          lipo -create -output dist/wharfterm/wharfterm \
+            target/aarch64-apple-darwin/release/wharfterm \
+            target/x86_64-apple-darwin/release/wharfterm
+          lipo -info dist/wharfterm/wharfterm
+          cp LICENSE THIRD-PARTY-LICENSES.txt README.md dist/wharfterm/
+          tar -C dist -czf wharfterm-macos-universal.tar.gz wharfterm
+      # Wharfterm.app (packaging/macos/Info.plist, an icns made from the SVG
       # icon) in a dmg with an Applications link. Unsigned until part 6.
       - run: |
           brew install librsvg
-          mkdir -p marsa.iconset
+          mkdir -p wharfterm.iconset
           for size in 16 32 128 256 512; do
-            rsvg-convert -w "$size" -h "$size" packaging/linux/marsa.svg \
-              -o "marsa.iconset/icon_${size}x${size}.png"
-            rsvg-convert -w "$((size * 2))" -h "$((size * 2))" packaging/linux/marsa.svg \
-              -o "marsa.iconset/icon_${size}x${size}@2x.png"
+            rsvg-convert -w "$size" -h "$size" packaging/linux/wharfterm.svg \
+              -o "wharfterm.iconset/icon_${size}x${size}.png"
+            rsvg-convert -w "$((size * 2))" -h "$((size * 2))" packaging/linux/wharfterm.svg \
+              -o "wharfterm.iconset/icon_${size}x${size}@2x.png"
           done
-          iconutil -c icns marsa.iconset -o marsa.icns
-          app=dmg/Marsa.app/Contents
+          iconutil -c icns wharfterm.iconset -o wharfterm.icns
+          app=dmg/Wharfterm.app/Contents
           mkdir -p "$app/MacOS" "$app/Resources"
-          cp dist/marsa/marsa "$app/MacOS/marsa"
-          cp marsa.icns "$app/Resources/marsa.icns"
+          cp dist/wharfterm/wharfterm "$app/MacOS/wharfterm"
+          cp wharfterm.icns "$app/Resources/wharfterm.icns"
           cp packaging/macos/Info.plist "$app/Info.plist"
-          id=$(cargo pkgid -p marsa)
+          id=$(cargo pkgid -p wharfterm)
           version=${id##*[#@]}
           plutil -replace CFBundleShortVersionString -string "$version" "$app/Info.plist"
           plutil -replace CFBundleVersion -string "$version" "$app/Info.plist"
@@ -190,19 +190,19 @@ jobs:
           cp LICENSE THIRD-PARTY-LICENSES.txt "$app/Resources/"
           cp LICENSE THIRD-PARTY-LICENSES.txt README.md dmg/
           ln -s /Applications dmg/Applications
-          hdiutil create -volname Marsa -srcfolder dmg -ov -format UDZO marsa-macos-universal.dmg
+          hdiutil create -volname Wharfterm -srcfolder dmg -ov -format UDZO wharfterm-macos-universal.dmg
       # Check: mount the dmg and start the bundled binary.
       - run: |
-          hdiutil attach marsa-macos-universal.dmg -mountpoint /tmp/marsa-dmg -nobrowse
-          ls -l /tmp/marsa-dmg /tmp/marsa-dmg/Marsa.app/Contents/Resources
-          /tmp/marsa-dmg/Marsa.app/Contents/MacOS/marsa --version
-          hdiutil detach /tmp/marsa-dmg
+          hdiutil attach wharfterm-macos-universal.dmg -mountpoint /tmp/wharfterm-dmg -nobrowse
+          ls -l /tmp/wharfterm-dmg /tmp/wharfterm-dmg/Wharfterm.app/Contents/Resources
+          /tmp/wharfterm-dmg/Wharfterm.app/Contents/MacOS/wharfterm --version
+          hdiutil detach /tmp/wharfterm-dmg
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: marsa-macos-universal
+          name: wharfterm-macos-universal
           path: |
-            marsa-macos-universal.tar.gz
-            marsa-macos-universal.dmg
+            wharfterm-macos-universal.tar.gz
+            wharfterm-macos-universal.dmg
 
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -220,7 +220,7 @@ jobs:
           merge-multiple: true
       # A statement, signed by GitHub, that these files were built by this
       # workflow from this commit: `gh attestation verify <file> --repo
-      # majidninja/marsa` checks a download against it. SHA256SUMS alone only
+      # majidninja/wharfterm` checks a download against it. SHA256SUMS alone only
       # says a download is whole. A failure here does not hold a release up.
       - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
         continue-on-error: true
@@ -230,6 +230,6 @@ jobs:
           cd dist
           sha256sum * > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" * --repo "$GITHUB_REPOSITORY" \
-            --title "Marsa $GITHUB_REF_NAME" --generate-notes
+            --title "Wharfterm $GITHUB_REF_NAME" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}

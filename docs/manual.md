@@ -1,6 +1,6 @@
-# Marsa user manual
+# Wharfterm user manual
 
-Marsa is a terminal and remote-access client: local shells, SSH, serial
+Wharfterm is a terminal and remote-access client: local shells, SSH, serial
 ports, Telnet and raw TCP in tabs and split panes, with SFTP, SCP and
 X/Y/ZMODEM file transfer. One program, the same on Linux, Windows and macOS.
 
@@ -14,67 +14,67 @@ Each release on the project's GitHub page has these files:
 
 | File | For |
 |------|-----|
-| `marsa-linux-x86_64.tar.gz` | Any 64-bit Linux: unpack and run `marsa/marsa` |
-| `marsa-linux-x86_64.deb` | Debian, Ubuntu: `sudo apt install ./marsa-linux-x86_64.deb` |
-| `marsa-linux-x86_64.rpm` | Fedora, RHEL, openSUSE: `sudo dnf install ./marsa-linux-x86_64.rpm` |
-| `marsa-linux-x86_64.AppImage` | Any 64-bit Linux desktop: `chmod +x` it and run it |
-| `marsa-windows-x86_64.msi` | Windows installer: asks for the folder and a desktop shortcut, and adds Marsa to the Start menu |
-| `marsa-windows-x86_64.zip` | Windows without installing: unpack and run `marsa.exe` |
-| `marsa-macos-universal.dmg` | macOS 11 or later (Apple silicon and Intel): drag Marsa to Applications |
-| `marsa-macos-universal.tar.gz` | macOS command line: unpack and run `marsa/marsa` |
+| `wharfterm-linux-x86_64.tar.gz` | Any 64-bit Linux: unpack and run `wharfterm/wharfterm` |
+| `wharfterm-linux-x86_64.deb` | Debian, Ubuntu: `sudo apt install ./wharfterm-linux-x86_64.deb` |
+| `wharfterm-linux-x86_64.rpm` | Fedora, RHEL, openSUSE: `sudo dnf install ./wharfterm-linux-x86_64.rpm` |
+| `wharfterm-linux-x86_64.AppImage` | Any 64-bit Linux desktop: `chmod +x` it and run it |
+| `wharfterm-windows-x86_64.msi` | Windows installer: asks for the folder and a desktop shortcut, and adds Wharfterm to the Start menu |
+| `wharfterm-windows-x86_64.zip` | Windows without installing: unpack and run `wharfterm.exe` |
+| `wharfterm-macos-universal.dmg` | macOS 11 or later (Apple silicon and Intel): drag Wharfterm to Applications |
+| `wharfterm-macos-universal.tar.gz` | macOS command line: unpack and run `wharfterm/wharfterm` |
 | `SHA256SUMS` | Checksums of the files above (`sha256sum -c SHA256SUMS`) |
 
 Each file also has a signed statement that it was built by the project's own
 workflow from the tagged commit. With GitHub's `gh` installed, check a download
-with `gh attestation verify <file> --repo majidninja/marsa`.
+with `gh attestation verify <file> --repo majidninja/wharfterm`.
 
 The Linux files need glibc 2.35 or later: Ubuntu 22.04, Debian 12, RHEL 10 or
 newer.
 
 The packages are not signed yet (see the [code signing policy](code-signing.md)):
 
-- **macOS**: open Marsa the first time with right-click > Open.
+- **macOS**: open Wharfterm the first time with right-click > Open.
 - **Windows, "Windows protected your PC"**: choose *More info*, then *Run anyway*.
 - **Windows 11, "Smart App Control blocked an app that may be unsafe"**: Windows has
-  no way to allow a single app here. Marsa runs only where Smart App Control is off
+  no way to allow a single app here. Wharfterm runs only where Smart App Control is off
   (Windows Security ▸ App & browser control ▸ Smart App Control). Turning it off
   lowers the protection of the whole computer, and on some versions of Windows it
   cannot be turned on again without resetting Windows. If in doubt, leave it on and
   wait for a signed release.
 
-On Windows, `marsa.exe` opens the window and `marsa.com`, beside it, is the
-[command line](#the-command-line). In Marsa's folder, `.\marsa ssh admin@10.0.0.5`
+On Windows, `wharfterm.exe` opens the window and `wharfterm.com`, beside it, is the
+[command line](#the-command-line). In Wharfterm's folder, `.\wharfterm ssh admin@10.0.0.5`
 finds the right one by itself. To install without the installer's pages:
-`msiexec /i marsa-windows-x86_64.msi /qn INSTALLFOLDER="D:\Marsa" DESKTOPSHORTCUT=""`
+`msiexec /i wharfterm-windows-x86_64.msi /qn INSTALLFOLDER="D:\Wharfterm" DESKTOPSHORTCUT=""`
 (both are optional; an empty `DESKTOPSHORTCUT` means no shortcut).
 
 To build from source instead: install Rust (stable) and run
-`cargo build --release`; the program is `target/release/marsa`.
+`cargo build --release`; the program is `target/release/wharfterm`.
 
 ## The command line
 
-`marsa` with no arguments opens the window. With arguments it runs one
+`wharfterm` with no arguments opens the window. With arguments it runs one
 session in the terminal you started it from:
 
 | Command | What it does |
 |---------|--------------|
-| `marsa shell [program [args...]]` | The local shell (or a program) in a pseudo-terminal |
-| `marsa ssh [user@]host[:port]` | An SSH session; reads `~/.ssh/config` |
-| `marsa mosh [user@]host[:port]` | The same over [Mosh](#mosh), with the options of `ssh` |
-| `marsa keygen` | Makes an SSH key, post-quantum unless told otherwise (see [Post-quantum SSH](#post-quantum-ssh)) |
-| `marsa scp <from> <to>` | Copies one file; the remote side is `[user@]host[:port]:path` |
-| `marsa serial <device> [baud]` | A serial port, 8N1, 9600 baud unless given |
-| `marsa serial --list` | Lists this machine's serial ports |
-| `marsa telnet <host> [port]` | A Telnet session (port 23 unless given) |
-| `marsa tcp <host> <port>` | A raw TCP session in line mode |
-| `marsa connect <profile-name>` | Opens a saved profile from `profiles.toml` (not VNC and RDP, which need the window) |
-| `marsa import openssh [file]` | Adds the hosts of `~/.ssh/config` (or `file`) as profiles |
-| `marsa import putty [file.reg]` | Adds PuTTY sessions from a registry export (Windows: from the registry when no file is given) |
-| `marsa import mobaxterm <file>` | Adds the sessions of a MobaXterm `.mxtsessions` export |
-| `marsa export [--with-secrets] <file>` | Writes profiles, snippets, highlight rules and appearance to `file`, encrypted with a passphrase you type twice; `--with-secrets` adds the passwords saved in the keychain |
-| `marsa import <file>` | Adds what a Marsa export holds; names already there are kept. Nothing that runs by itself is taken (commands of local shells, login steps, X11 forwarding, settings other than the looks) |
-| `marsa import --own <file>` | The same for a file you made yourself: it is taken whole |
-| `marsa --version` | Prints the version |
+| `wharfterm shell [program [args...]]` | The local shell (or a program) in a pseudo-terminal |
+| `wharfterm ssh [user@]host[:port]` | An SSH session; reads `~/.ssh/config` |
+| `wharfterm mosh [user@]host[:port]` | The same over [Mosh](#mosh), with the options of `ssh` |
+| `wharfterm keygen` | Makes an SSH key, post-quantum unless told otherwise (see [Post-quantum SSH](#post-quantum-ssh)) |
+| `wharfterm scp <from> <to>` | Copies one file; the remote side is `[user@]host[:port]:path` |
+| `wharfterm serial <device> [baud]` | A serial port, 8N1, 9600 baud unless given |
+| `wharfterm serial --list` | Lists this machine's serial ports |
+| `wharfterm telnet <host> [port]` | A Telnet session (port 23 unless given) |
+| `wharfterm tcp <host> <port>` | A raw TCP session in line mode |
+| `wharfterm connect <profile-name>` | Opens a saved profile from `profiles.toml` (not VNC and RDP, which need the window) |
+| `wharfterm import openssh [file]` | Adds the hosts of `~/.ssh/config` (or `file`) as profiles |
+| `wharfterm import putty [file.reg]` | Adds PuTTY sessions from a registry export (Windows: from the registry when no file is given) |
+| `wharfterm import mobaxterm <file>` | Adds the sessions of a MobaXterm `.mxtsessions` export |
+| `wharfterm export [--with-secrets] <file>` | Writes profiles, snippets, highlight rules and appearance to `file`, encrypted with a passphrase you type twice; `--with-secrets` adds the passwords saved in the keychain |
+| `wharfterm import <file>` | Adds what a Wharfterm export holds; names already there are kept. Nothing that runs by itself is taken (commands of local shells, login steps, X11 forwarding, settings other than the looks) |
+| `wharfterm import --own <file>` | The same for a file you made yourself: it is taken whole |
+| `wharfterm --version` | Prints the version |
 
 Options for `ssh`:
 
@@ -92,7 +92,7 @@ add `--log-text` to write it as text with a UTC time per line.
 
 In serial and Telnet sessions, Ctrl+] ends the session.
 
-Unknown SSH host keys are never accepted silently: Marsa shows the key's
+Unknown SSH host keys are never accepted silently: Wharfterm shows the key's
 fingerprint and asks. A changed or revoked key (per `~/.ssh/known_hosts`)
 refuses the connection.
 
@@ -119,7 +119,7 @@ bar) with the session tree on the left. It shows:
   once (taller is slower, red is none) or, while a session to a Linux server is open,
   its processor, memory and disk. USB serial adapters show above them when plugged in.
 
-Marsa asks the servers only when you click "Ping": it then connects once to each
+Wharfterm asks the servers only when you click "Ping": it then connects once to each
 server's port and hangs up, without logging in; servers may log that. It never does
 so by itself, not when it starts either. With "Watch servers" on (also in Settings ▸
 General; off at first), while the start page is shown, on servers
@@ -157,10 +157,10 @@ On macOS, Cmd replaces Ctrl+Shift in the shortcuts below.
 | Ctrl+Shift+C / Ctrl+Shift+V | Copy the selection / paste |
 | Ctrl+Shift+F | Find in scrollback (Enter next, Shift+Enter previous, Esc closes) |
 | Ctrl+Shift+B | Show or hide the session tree |
-| Ctrl+Shift+L | Lock Marsa until you type your password (see [Lock screen](#lock-screen)) |
+| Ctrl+Shift+L | Lock Wharfterm until you type your password (see [Lock screen](#lock-screen)) |
 | Ctrl+Shift+P | The command palette |
 
-The easiest way to change them is Edit ▸ Marsa settings ▸ Keyboard
+The easiest way to change them is Edit ▸ Wharfterm settings ▸ Keyboard
 shortcuts: search for a command, click its keys and press the new ones
 (Esc cancels; the old key then goes to the program). Keys another command
 has are asked about first, the X leaves a command without keys, and Reset
@@ -293,8 +293,8 @@ or "All commands" again closes it. The commands:
 | Edit highlight and notify rules | Words to colour in the output, or to be told about |
 | SSH tunnels | The Tunnels window: saved tunnels that run without a tab, see "Tunnels" |
 | New SSH key (post-quantum) | Makes a key pair to log in with and shows the line for the server (see [Post-quantum SSH](#post-quantum-ssh)) |
-| Lock Marsa | Hides the window behind a black screen until you type your password (Ctrl+Shift+L, Cmd+L on macOS); without one yet, opens the page to choose it (see [Lock screen](#lock-screen)) |
-| Marsa settings | The settings window (Edit menu, or the gear at the right of the toolbar), in pages: General (start page or local shell, the local shell, SFTP, the update check), Appearance (theme, terminal colours, font size and file), Output colours, Mouse, Keyboard shortcuts, Miftah (its switches and saved users), Lock screen |
+| Lock Wharfterm | Hides the window behind a black screen until you type your password (Ctrl+Shift+L, Cmd+L on macOS); without one yet, opens the page to choose it (see [Lock screen](#lock-screen)) |
+| Wharfterm settings | The settings window (Edit menu, or the gear at the right of the toolbar), in pages: General (start page or local shell, the local shell, SFTP, the update check), Appearance (theme, terminal colours, font size and file), Output colours, Mouse, Keyboard shortcuts, Miftah (its switches and saved users), Lock screen |
 | Miftah: saved passwords and their settings | The settings window, where Miftah's label and save offer are switched and saved passwords are listed and deleted (see "Miftah: passwords inside a session") |
 | Line timestamps on/off | Starts each output line with its time |
 | Colours in plain output on/off | Shows text the program left uncoloured in many colours (numbers, paths, addresses, times, errors, successes); see "Colours in plain output" |
@@ -303,9 +303,9 @@ or "All commands" again closes it. The commands:
 | Reset zoom: terminal text at the Settings size | Back to the font size chosen in Settings |
 | Hex view of the output on/off | Shows the output as hex bytes with text beside |
 | Send break (serial, Telnet) | Sends a break signal |
-| Open tmux windows as tabs | Starts tmux in the focused session, its windows as tabs of Marsa |
-| Export profiles to an encrypted file | Like `marsa export`, from the window |
-| Import profiles from an encrypted export | Like `marsa import <file>`, from the window; tick "I made this file myself" for `--own` |
+| Open tmux windows as tabs | Starts tmux in the focused session, its windows as tabs of Wharfterm |
+| Export profiles to an encrypted file | Like `wharfterm export`, from the window |
+| Import profiles from an encrypted export | Like `wharfterm import <file>`, from the window; tick "I made this file myself" for `--own` |
 | Check for a newer release at start on/off | Opt-in check of the project's latest release (nothing is downloaded) |
 
 Snippets also appear, as "Send snippet: <name>".
@@ -332,7 +332,7 @@ takes one line such as `ssh me@web:2222`, `mosh me@web`, `telnet switch.lan`,
 `tcp 192.0.2.1:7`, `serial COM3 9600`, `vnc pi.lan:5901`, `rdp ada@pc-17`
 (`rdp CORP\ada@pc-17` for a Windows domain) or `shell`.
 
-When an SSH server asks for a password, Marsa asks you and offers to save it
+When an SSH server asks for a password, Wharfterm asks you and offers to save it
 in the operating system's keychain (never in `profiles.toml`). When a
 connection drops, the pane says so and reconnects in place by itself, waiting
 a little longer after each failed try (1, 2, 4 ... 30 s); Enter reconnects at
@@ -376,7 +376,7 @@ file" takes the place of its own key, and its saved password is not used then.
 
 When the host a local tunnel leads to wants a login of its own, tick "This host
 needs a key or password" under it and give its user, SSH port and key file.
-Marsa then logs in to it over SSH, through the server, and connects to the port
+Wharfterm then logs in to it over SSH, through the server, and connects to the port
 on that host itself, so the port may be closed to everyone else.
 
 Tunnels to the same server share one login. A port opened here takes connections from this computer only,
@@ -386,10 +386,10 @@ Each tunnel shows whether it runs, for how long, its connections and its
 traffic. A lost connection is made again by itself, waiting longer after each
 try, for as long as it takes (untick "Reconnect by itself" to leave it down). Stop also ends the
 connections the tunnel carries. Restart is for a tunnel that looks alive but
-is not, as after the computer slept. "Start when Marsa opens" starts it with
+is not, as after the computer slept. "Start when Wharfterm opens" starts it with
 the window. Double click edits a tunnel; the right click menu copies its
 address, opens it in the browser, duplicates or deletes it. The status bar
-counts the running tunnels. Tunnels stop when Marsa closes.
+counts the running tunnels. Tunnels stop when Wharfterm closes.
 
 The forwards of open SSH tabs are listed below, and can be stopped there.
 
@@ -399,15 +399,15 @@ An SSH session dies with its connection. Over Mosh the shell stays: through
 sleep, a change of network, and links that lose many packets. Tick "Run the
 shell over Mosh" on the Connection page of an SSH session (`mosh = true` in
 `profiles.toml`), type `mosh me@web` in the quick connect field, or run
-`marsa mosh me@web`.
+`wharfterm mosh me@web`.
 
 - **What the server needs**: the `mosh` package, and UDP ports 60000 to 61000
   open to you. Nothing has to run there beforehand.
-- **How it goes**: Marsa logs in with SSH as always (keys, agent, jump hosts),
+- **How it goes**: Wharfterm logs in with SSH as always (keys, agent, jump hosts),
   starts `mosh-server`, and the shell then runs over UDP, encrypted with a key
   that came through SSH.
 - **When the server is silent**, the status bar says for how long. What you type
-  is kept and sent when the network is back. Marsa never gives up by itself; if
+  is kept and sent when the network is back. Wharfterm never gives up by itself; if
   the server was restarted, choose "Reconnect" in the tab's menu.
 - **Files and tunnels** use the SSH connection. When that one is lost the shell
   goes on without them.
@@ -448,7 +448,7 @@ A VNC or RDP session shows a desktop in its tab or pane. Make one with "New sess
 | Send keys | Ctrl+Alt+Del, the Windows key, Alt+Tab and others that this computer keeps for itself |
 | Full screen | Only the desktop on the whole screen; the same button leads back |
 
-- **Keyboard**: what you type goes there, except Marsa's own shortcuts. To free one,
+- **Keyboard**: what you type goes there, except Wharfterm's own shortcuts. To free one,
   set it to `"none"` in `[keys]`.
 - **Clipboard**: text copied there can be pasted here at once. Text copied here goes
   there when you press Ctrl+V in the desktop (Cmd+V on macOS), not before. Files and
@@ -457,11 +457,11 @@ A VNC or RDP session shows a desktop in its tab or pane. Make one with "New sess
   through them, and the host is a name the last one knows. A VNC server that listens
   only on its own machine is `localhost`.
 - **When it ends**: a lost connection is made again like any other. If somebody else
-  takes the desktop over, Marsa does not take it back until you press Enter.
+  takes the desktop over, Wharfterm does not take it back until you press Enter.
 
 **RDP** is always encrypted. Windows makes its own certificate, which nobody vouches
-for, so Marsa shows the fingerprint and asks once per server; what you accept is kept in
-`known_desktops` beside `profiles.toml`. If it changes later, Marsa asks again and says
+for, so Wharfterm shows the fingerprint and asks once per server; what you accept is kept in
+`known_desktops` beside `profiles.toml`. If it changes later, Wharfterm asks again and says
 so. The password goes with network level authentication (NTLM) where the server has it;
 Kerberos, sound, drives and printers are not supported. An xrdp server
 without its Unicode input method types only the letters of a US keyboard.
@@ -472,10 +472,10 @@ supported.
 
 ### X11 programs
 
-With "Forward X11" (page Forwarding of an SSH session) or `marsa ssh -X`, windows of
+With "Forward X11" (page Forwarding of an SSH session) or `wharfterm ssh -X`, windows of
 programs on the server open on this computer. That needs an X server here:
 
-- **Linux**: your desktop has one. Under a Wayland desktop without one, Marsa starts
+- **Linux**: your desktop has one. Under a Wayland desktop without one, Wharfterm starts
   Xwayland, which shows the programs in one window.
 - **Windows**: install [VcXsrv](https://github.com/marchaesen/vcxsrv) (or Xming).
 - **macOS**: install [XQuartz](https://www.xquartz.org).
@@ -484,16 +484,16 @@ Forward X11 only from servers you trust. A program shown on your screen this way
 the rights of any program on it, as with `ssh -Y`: it can read what you type into
 other windows and look at them.
 
-Marsa uses `DISPLAY` when it is set, else the X server that runs already, else it
-starts the one installed. It stays open when Marsa closes. A server that Marsa started
+Wharfterm uses `DISPLAY` when it is set, else the X server that runs already, else it
+starts the one installed. It stays open when Wharfterm closes. A server that Wharfterm started
 lets in only programs that know its key, kept in `x-server-0.auth` beside `profiles.toml`.
 
 ### Post-quantum SSH
 
 A large quantum computer could one day break the encryption SSH has used until
-now, also for traffic recorded today. Marsa protects against that in two parts:
+now, also for traffic recorded today. Wharfterm protects against that in two parts:
 
-- **What is sent.** Marsa asks every server for a post-quantum key exchange
+- **What is sent.** Wharfterm asks every server for a post-quantum key exchange
   first: `mlkem768x25519-sha256` (OpenSSH 9.9 and later) or
   `sntrup761x25519-sha512` (OpenSSH 8.9 and later). There is nothing to set up.
   Older servers still work, with the classical methods.
@@ -507,7 +507,7 @@ The status bar says "Post-quantum" or "Classical" for the SSH session in the
 focused pane; point at it for the key exchange, the cipher and the types of the
 server's key and yours. With jump hosts it is about the server at the end.
 
-To make a key, choose Tools ▸ New SSH key, or run `marsa keygen`:
+To make a key, choose Tools ▸ New SSH key, or run `wharfterm keygen`:
 
 | Option | Meaning |
 |--------|---------|
@@ -529,13 +529,13 @@ post-quantum key added to it raises no question.
 
 ### Miftah: passwords inside a session
 
-When a password prompt shows up inside a session, Marsa works out whose
+When a password prompt shows up inside a session, Wharfterm works out whose
 password it wants and, if it has that password saved, shows a key label
 right after the cursor: `postgres @ db-prod · Enter`. Press Enter with
-nothing typed and Marsa types the password for you; Esc hides the label and
+nothing typed and Wharfterm types the password for you; Esc hides the label and
 you type it yourself.
 
-Marsa recognises:
+Wharfterm recognises:
 
 | Prompt | Whose password |
 |---|---|
@@ -547,13 +547,13 @@ Marsa recognises:
 Prompts are recognised in the server's language too: `Mot de passe :`,
 `Passwort:`, `Contraseña:`, `Пароль:`, `كلمة المرور:` and others, any
 `[sudo] ...` prompt, and `passwd`'s prompts in the common languages. After
-`su`, Marsa counts a password as accepted only when the shell prompt that
+`su`, Wharfterm counts a password as accepted only when the shell prompt that
 follows is the new user's, whatever language the server answers in.
 
 The host comes from a shell prompt of the usual `user@host` form
 (`alice@db-prod:~$`, `[root@db ~]#`); without one, the session's host.
 
-**A password is given only where you used it before.** Everything Marsa reads
+**A password is given only where you used it before.** Everything Wharfterm reads
 at a prompt (the prompt, the name in it, the shell prompt, the command) is text
 the server printed, and a server could print another server's prompt to be
 given that server's password. So each saved password remembers the sessions it
@@ -565,7 +565,7 @@ leads to, so allow it only where you would type it yourself. Passwords saved
 before this rule (version 0.4.0 and earlier) ask once in each session.
 
 You never set passwords up in advance. When you type a password yourself at
-such a prompt and it works, Marsa asks under the cursor whether to save it
+such a prompt and it works, Wharfterm asks under the cursor whether to save it
 (**Save** / **Not now**). When a saved password is refused (`Authentication
 failure`, `Sorry, try again`), it offers to forget it. Esc, or running two
 more commands, puts the question away.
@@ -582,17 +582,17 @@ scrolled back.
 Miftah checks that a prompt really hides what is typed before it sends the
 rest of a password: it types the first character alone and waits a moment. If
 that character shows on screen, the prompt was not a real password prompt:
-Marsa erases the character, sends nothing more, offers nothing more at that
+Wharfterm erases the character, sends nothing more, offers nothing more at that
 prompt, and tells you so. That one character was sent and shown, so change
 the password if you do not trust what you saw. A prompt that shows `*` for
 each character is fine.
 
-Marsa also follows who you become in a pane. Each time the shell prompt's
+Wharfterm also follows who you become in a pane. Each time the shell prompt's
 `user@host` changes (after `su`, `sudo -i`, `ssh`, or any other command), the
 status bar shows the way there, e.g. `deploy@web1 → root@web1 →
 postgres@web1`; `exit` back to an earlier prompt shortens it again.
 
-When the connection drops and Marsa reconnects, it walks that way again by
+When the connection drops and Wharfterm reconnects, it walks that way again by
 itself: at the login prompt it types the first step's command (`sudo -i`,
 `su - postgres`, `ssh db`), fills each password from the keychain (with the
 same echo check), and goes on until you are back where you were, even in a
@@ -608,17 +608,17 @@ walk at that step.
 Miftah also changes passwords for you. Run `passwd` (or `passwd postgres`,
 `sudo passwd`) and, when the current password is saved, the label at
 `Current password:` reads `Enter: fill it, then set a new one`. Press Enter:
-Marsa fills the current password, makes a new one (20 letters, digits and
+Wharfterm fills the current password, makes a new one (20 letters, digits and
 `-_.,+=`, from the system's random source), types it at `New password:` and
 again at `Retype new password:`, and saves it only once `passwd` says it was
 updated. If `passwd` refuses it (`BAD PASSWORD`, `do not match`), the saved
 password stays as it was. The password saved before is kept until a login
-with the new one worked: if the new one is refused instead, Marsa offers to
+with the new one worked: if the new one is refused instead, Wharfterm offers to
 **Put it back**. Where no current password is asked (root setting
 another user's), the label at `New password:` offers to set a generated one.
 
-If Miftah does not react to a prompt, start Marsa from a terminal with
-`MARSA_DEBUG_MIFTAH=1`: it then writes what it reads at the cursor, the
+If Miftah does not react to a prompt, start Wharfterm from a terminal with
+`WHARFTERM_DEBUG_MIFTAH=1`: it then writes what it reads at the cursor, the
 command it saw, its keychain lookups and its decisions to standard error
 (never a password).
 
@@ -640,22 +640,22 @@ saved = ["postgres@db-prod", "root@web-1"]
 
 ### Lock screen
 
-Marsa can hide your sessions while you are away. Choose a password in
+Wharfterm can hide your sessions while you are away. Choose a password in
 **Settings ▸ Lock screen**; there is no lock until you do. Then a black window
 asks for it:
 
-- after 60 minutes without a key or the mouse in Marsa, whether you left the
+- after 60 minutes without a key or the mouse in Wharfterm, whether you left the
   computer or work in another program. Choose other minutes, or 0 for never;
-- when you choose **Tools ▸ Lock Marsa** (`Ctrl+Shift+L`, `Cmd+L` on macOS);
-- when Marsa opens, unless you untick it.
+- when you choose **Tools ▸ Lock Wharfterm** (`Ctrl+Shift+L`, `Cmd+L` on macOS);
+- when Wharfterm opens, unless you untick it.
 
 Sessions, tunnels and transfers go on while it is locked; no key, paste or
 dropped file reaches them. After three wrong passwords you wait before the next
 try, longer each time.
 
-Marsa keeps only a salted Argon2id hash, in the `[lock]` table of
+Wharfterm keeps only a salted Argon2id hash, in the `[lock]` table of
 `profiles.toml`, and leaves it out of exports. **Forgot the password?** Close
-Marsa (this ends its sessions) and delete the `[lock]` table. So the lock stops
+Wharfterm (this ends its sessions) and delete the `[lock]` table. So the lock stops
 people who walk up to your computer, not someone who can already open your
 files: lock the computer itself too.
 
@@ -703,7 +703,7 @@ tab's menu or the palette opens it again. To open it only when asked, choose
   the path in the order you went (`deploy@web1 › ada@db1`): click one to see
   its files. `exit` closes that server's files, after its transfers and edits
   end, and shows the one before. "Follow the shell's folder" follows on the
-  server the shell is on. Marsa logs in there with the keys on the server where
+  server the shell is on. Wharfterm logs in there with the keys on the server where
   you typed `ssh`, or else through it with the password you typed (kept in
   memory only, and only while Miftah offers passwords) or one saved; when that
   is not enough, "Log in" in the panel asks. A host key that server's
@@ -737,10 +737,10 @@ tab's menu or the palette opens it again. To open it only when asked, choose
 
 ### SCP
 
-`marsa scp <from> <to>` copies one file; the remote side is written
-`[user@]host[:port]:path`, for example `marsa scp notes.txt me@web:` or
-`marsa scp me@web:/var/log/syslog /tmp/`. It shows a progress line and
-checks host keys like `marsa ssh`.
+`wharfterm scp <from> <to>` copies one file; the remote side is written
+`[user@]host[:port]:path`, for example `wharfterm scp notes.txt me@web:` or
+`wharfterm scp me@web:/var/log/syslog /tmp/`. It shows a progress line and
+checks host keys like `wharfterm ssh`.
 
 ### XMODEM, YMODEM and ZMODEM
 
@@ -778,7 +778,7 @@ puts a dot on the tab and asks the desktop for attention when the text
 arrives in a tab you are not looking at.
 
 **Login steps.** On the "Automation" page of the session form, "Login steps" answer prompts in order:
-when the output shows the awaited text, Marsa sends your answer or the saved
+when the output shows the awaited text, Wharfterm sends your answer or the saved
 password. Without a saved password, the pane asks you to type it. A step whose
 text has not come a minute after the one before it is switched off, with those
 after it: the same words in the output of a later command get no answer.
@@ -831,14 +831,14 @@ line with the text beside them. Both are per pane.
 **Send break.** For serial ports (and Telnet), the tab menu or palette sends
 a break signal, e.g. to reach a router's ROM monitor.
 
-**Encrypted export.** `marsa export <file>` (or the palette) writes your
+**Encrypted export.** `wharfterm export <file>` (or the palette) writes your
 profiles, snippets, highlight rules and appearance to one file encrypted
 with a passphrase (Argon2id and AES-256-GCM); "Include passwords" /
 `--with-secrets` adds the passwords saved in the keychain. Importing never
 replaces a profile or password you already have.
 
 **Update check.** Off unless you turn it on with "Check for a newer release
-at start on/off". When on, Marsa asks GitHub for the latest release at
+at start on/off". When on, Wharfterm asks GitHub for the latest release at
 start and shows a notice with a link if it is newer. Nothing is downloaded
 or installed.
 
@@ -848,31 +848,31 @@ Everything is in one file, `profiles.toml`, in the configuration directory:
 
 | System | Directory |
 |--------|-----------|
-| Linux | `~/.config/marsa/` |
-| macOS | `~/Library/Application Support/marsa/` |
-| Windows | `%APPDATA%\marsa\config\` |
+| Linux | `~/.config/wharfterm/` |
+| macOS | `~/Library/Application Support/wharfterm/` |
+| Windows | `%APPDATA%\wharfterm\config\` |
 
-Set `MARSA_CONFIG_DIR` to use another directory. Passwords and key
+Set `WHARFTERM_CONFIG_DIR` to use another directory. Passwords and key
 passphrases are kept in the keychain (Secret Service on Linux, Keychain on
 macOS, Credential Manager on Windows), never in the file.
 
 Session logs go to `logs` in the data directory unless you pick a file:
-`~/.local/share/marsa/logs/` on Linux, `~/Library/Application Support/marsa/logs/`
-on macOS, `%APPDATA%\marsa\data\logs\` on Windows.
+`~/.local/share/wharfterm/logs/` on Linux, `~/Library/Application Support/wharfterm/logs/`
+on macOS, `%APPDATA%\wharfterm\data\logs\` on Windows.
 
 ### The profile file
 
 The window writes `profiles.toml` when you save a profile, snippet, rule or
-appearance; you can also edit it by hand while Marsa is closed. An example
+appearance; you can also edit it by hand while Wharfterm is closed. An example
 with every kind of entry:
 
-<!-- profiles.toml example: crates/marsa-core tests parse this block -->
+<!-- profiles.toml example: crates/wharfterm-core tests parse this block -->
 ```toml
 [appearance]
 theme = "dark"              # "system" (default), "dark" or "light"
 font_size = 15              # points, 6 to 72
 font = "/home/me/fonts/JetBrainsMono-Regular.ttf"
-colors = "marsa"            # terminal colours: "marsa" (default), "xterm", "solarized-dark",
+colors = "wharfterm"            # terminal colours: "wharfterm" (default), "xterm", "solarized-dark",
                             # "solarized-light", "dracula", "gruvbox", "nord", "one-dark", "tango";
                             # Settings ▸ Appearance ▸ Import... adds iTerm2 .itermcolors schemes
                             # and Windows Terminal JSON ones (a scheme, a list, or settings.json)
@@ -906,7 +906,7 @@ notify = true               # mark the tab and ask for attention
 name = "database"
 forward = "-L 5432:db.internal:5432"  # or "-R 9000:localhost:3000", "-D 1080"
 profile = "web-1"           # log in like this SSH session
-start = true                # start when Marsa opens (off by default)
+start = true                # start when Wharfterm opens (off by default)
 
 [tunnel.login]              # log in to db.internal too, through web-1
 user = "dba"
@@ -985,7 +985,7 @@ Fields of every profile:
 
 | Field | Meaning |
 |-------|---------|
-| `name` | Shown in the session tree; used by `marsa connect` |
+| `name` | Shown in the session tree; used by `wharfterm connect` |
 | `group` | Folder path, `/` between folders (optional) |
 | `protocol` | `ssh`, `telnet`, `tcp`, `serial`, `shell`, `vnc` or `rdp` |
 | `reconnect` | Reconnect by itself after a failure, waiting longer after each try (default `true`; `false` waits for Enter) |
@@ -1013,14 +1013,14 @@ Proxies that ask for a login are not supported yet. With jump hosts, the
 proxy is used for the connection to the first one.
 
 SSH profiles also use `~/.ssh/config` for the host (user, port, identity
-files, `ProxyJump`), like `marsa ssh`. Host keys are checked against
+files, `ProxyJump`), like `wharfterm ssh`. Host keys are checked against
 `~/.ssh/known_hosts`. Logging in tries, in order: the profile's key file
 (only when "Use a key file" is ticked in the form; "Browse" opens the
 system's file dialog, "~/.ssh" lists the private keys there),
 the SSH agent, the `IdentityFile`s of `~/.ssh/config` for that host, then
 a password. Profiles and quick connect in the window never guess the
 default `~/.ssh/id_*` keys, so a host that only wants a password asks for
-no key passphrase; `marsa ssh` on the command line does try them, like
+no key passphrase; `wharfterm ssh` on the command line does try them, like
 OpenSSH. A key's passphrase and the password are asked for, and can be
 saved in the system keychain.
 
@@ -1028,7 +1028,7 @@ Tunnels (`[[tunnel]]`) have a `name` and a `forward` (OpenSSH's `-L`, `-R`
 or `-D` option). The server is an SSH `profile`, or `host` with `port` (22),
 `user`; `key` is a private key file, tried in the place of the profile's.
 A `[tunnel.login]` table (`user`, `port`, `key`, all optional) logs in to the
-host a `-L` forward leads to as well, and connects from there. `start = true` starts it when Marsa opens;
+host a `-L` forward leads to as well, and connects from there. `start = true` starts it when Wharfterm opens;
 `reconnect = false` leaves it down when the connection is lost.
 
 Highlight rules (`[[highlight]]`) apply to every session: `text` to look

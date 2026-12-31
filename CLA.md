@@ -1,8 +1,8 @@
-# Marsa Contributor License Agreement
+# Wharfterm Contributor License Agreement
 
 Version 1.0
 
-Thank you for contributing to Marsa. This agreement makes clear what rights
+Thank you for contributing to Wharfterm. This agreement makes clear what rights
 you give to the project owner, Majid Ali (majidninja, "the Owner"), when you
 send a contribution. It does not take away your own rights: you keep the
 copyright in your work and can use it however you like.
@@ -13,7 +13,7 @@ copyright in your work and can use it however you like.
   you contribute for your employer or another entity, "You" means that
   entity, and you confirm you are allowed to accept this agreement for it.
 - **"Contribution"** means any code, documentation, artwork or other work
-  that You send to the Owner for inclusion in Marsa, by pull request, merge
+  that You send to the Owner for inclusion in Wharfterm, by pull request, merge
   request, patch, issue or any other way, except work You clearly mark as
   "Not a Contribution".
 
@@ -36,8 +36,8 @@ Owner a perpetual, worldwide, non-exclusive, no-charge, royalty-free,
 irrevocable (except as stated in this section) patent license to make, have
 made, use, offer to sell, sell, import and otherwise transfer the work, for
 the patent claims You can license that are necessarily infringed by Your
-Contribution alone or by its combination with Marsa. If anyone starts patent
-litigation claiming that Marsa or a Contribution infringes a patent, the
+Contribution alone or by its combination with Wharfterm. If anyone starts patent
+litigation claiming that Wharfterm or a Contribution infringes a patent, the
 patent licenses granted to them under this agreement end on the date the
 litigation is filed.
 
@@ -60,7 +60,7 @@ conditions of any kind, and You are not expected to give support for them.
 
 Add this sentence as a comment on your first pull request:
 
-> I have read the Marsa CLA (CLA.md, version 1.0) and I agree to it.
+> I have read the Wharfterm CLA (CLA.md, version 1.0) and I agree to it.
 
 Your agreement then covers that pull request and all later Contributions
-You send to Marsa.
+You send to Wharfterm.

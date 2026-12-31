@@ -1,28 +1,28 @@
 <div align="center">
 
-<img src="packaging/linux/marsa.svg" width="96" alt="Marsa icon">
+<img src="packaging/linux/wharfterm.svg" width="96" alt="Wharfterm icon">
 
-# Marsa
+# Wharfterm
 
 **One harbor for all your servers.**
 
 SSH, SFTP, tunnels, remote desktops, serial, Telnet and local shells in one fast native app.<br>
 Written in Rust, for Linux, Windows and macOS.
 
-[![Release](https://img.shields.io/github/v/release/majidninja/marsa?color=138072)](https://github.com/majidninja/marsa/releases/latest)
+[![Release](https://img.shields.io/github/v/release/majidninja/wharfterm?color=138072)](https://github.com/majidninja/wharfterm/releases/latest)
 [![License: GPL v3+](https://img.shields.io/badge/license-GPLv3%2B-138072)](LICENSE)
 ![Platforms](https://img.shields.io/badge/Linux%20%C2%B7%20Windows%20%C2%B7%20macOS-2b3a55)
 
-[**Download**](#download) · [**Post-quantum**](#post-quantum-ssh-ready-for-the-computers-of-tomorrow) · [**Compare**](#marsa-mobaxterm-and-windterm) · [**Features**](#features) · [**Manual**](docs/manual.md) · [**Changelog**](CHANGELOG.md)
+[**Download**](#download) · [**Post-quantum**](#post-quantum-ssh-ready-for-the-computers-of-tomorrow) · [**Compare**](#wharfterm-mobaxterm-and-windterm) · [**Features**](#features) · [**Manual**](docs/manual.md) · [**Changelog**](CHANGELOG.md)
 
-<img src="docs/images/demo.gif" width="100%" alt="Marsa in 20 seconds: the start page with a radar of the saved servers, a log read on one server, a second pane on another, its files in the SFTP panel beside the shell, the command list, and the light theme">
+<img src="docs/images/demo.gif" width="100%" alt="Wharfterm in 20 seconds: the start page with a radar of the saved servers, a log read on one server, a second pane on another, its files in the SFTP panel beside the shell, the command list, and the light theme">
 
 </div>
 
-Marsa (مرسى, Arabic for "harbor") is a terminal and remote-access client for
-system administrators, developers and network engineers. Your servers, routers
-and console cables sit in one session tree, and tabs, splits, search and logging
-work the same way for all of them.
+Wharfterm is a terminal and remote-access client for system administrators,
+developers and network engineers. Your servers, routers and console cables sit
+in one session tree, and tabs, splits, search and logging work the same way for
+all of them.
 
 ## Post-quantum SSH: ready for the computers of tomorrow
 
@@ -30,7 +30,7 @@ work the same way for all of them.
 
 Someone can record your encrypted traffic today and keep it until a quantum
 computer can open it. It is called *harvest now, decrypt later*, and passwords,
-keys and customer data are worth waiting for. Marsa closes that door now:
+keys and customer data are worth waiting for. Wharfterm closes that door now:
 
 - **Nothing to set up.** Every connection asks for a post-quantum key exchange
   first: ML-KEM, or sntrup761 on servers back to OpenSSH 8.9.
@@ -43,7 +43,7 @@ keys and customer data are worth waiting for. Marsa closes that door now:
 - **Two locks, not one.** Each new method works together with a proven classical
   one. An attacker has to break both.
 
-<img src="docs/images/post-quantum-session.png" alt="A session in Marsa with the Post-quantum badge in the status bar, and the details: key exchange mlkem768x25519-sha256, server key and login key ssh-mldsa44-ed25519">
+<img src="docs/images/post-quantum-session.png" alt="A session in Wharfterm with the Post-quantum badge in the status bar, and the details: key exchange mlkem768x25519-sha256, server key and login key ssh-mldsa44-ed25519">
 
 ## Highlights
 
@@ -51,12 +51,12 @@ keys and customer data are worth waiting for. Marsa closes that door now:
 
 <img src="docs/images/miftah.png" alt="A key label after a password prompt, offering to fill the password of postgres">
 
-You run `su - postgres`, and Marsa already knows whose password is wanted. Press
+You run `su - postgres`, and Wharfterm already knows whose password is wanted. Press
 Enter and it is typed for you, from your system's keychain. It works for `sudo`,
 `su` and `ssh` inside a session, and in several languages. A prompt is only text
 the server printed, so Enter fills a password only in a session where you saved
-or used it before; anywhere else Marsa says so and waits for Shift+Enter. When a
-connection drops, Marsa reconnects and takes you back to the user you had become.
+or used it before; anywhere else Wharfterm says so and waits for Shift+Enter. When a
+connection drops, Wharfterm reconnects and takes you back to the user you had become.
 [How it works](docs/manual.md#miftah-passwords-inside-a-session)
 
 ### Tunnels you can see
@@ -65,7 +65,7 @@ connection drops, Marsa reconnects and takes you back to the user you had become
 
 Local, remote and SOCKS tunnels are drawn the way the connection goes, so there
 is no `-L` or `-R` to remember. They run without a tab, reconnect by themselves
-and can start with Marsa.
+and can start with Wharfterm.
 
 ### Output that is easy to read
 
@@ -84,7 +84,7 @@ edit a remote file in your own editor.
 
 ### Remote desktops in a tab
 
-<img src="docs/images/desktop.png" alt="A Linux desktop open in a Marsa tab over VNC, with buttons for its size, special keys and full screen above it">
+<img src="docs/images/desktop.png" alt="A Linux desktop open in a Wharfterm tab over VNC, with buttons for its size, special keys and full screen above it">
 
 Windows and Linux desktops open beside your shells, over RDP or VNC. A desktop can
 take the size of its tab, be scaled to it or fill the screen. Copy and paste text
@@ -98,11 +98,11 @@ With **tmux**, windows and panes on the server become tabs and panes here, and a
 still there tomorrow.
 [Mosh](docs/manual.md#mosh) · [tmux](docs/manual.md#tmux-windows-as-tabs)
 
-## What makes Marsa powerful
+## What makes Wharfterm powerful
 
 - **Passwords at the prompt.** Miftah fills `sudo`, `su` and `ssh` passwords
   inside a session, from your system's keychain.
-- **Back where you were.** After a dropped connection, Marsa reconnects and
+- **Back where you were.** After a dropped connection, Wharfterm reconnects and
   becomes the same user again, with the passwords you saved.
 - **Files follow you from server to server.** Type `ssh db1` inside a session and
   the SFTP panel opens the files of `db1` too.
@@ -119,9 +119,9 @@ still there tomorrow.
 - **No limits and no paid edition.** Every feature, any number of sessions and
   tunnels, at home and at work, with all of the source open.
 
-## Marsa, MobaXterm and WindTerm
+## Wharfterm, MobaXterm and WindTerm
 
-| | **Marsa** | **MobaXterm** | **WindTerm** |
+| | **Wharfterm** | **MobaXterm** | **WindTerm** |
 |---|---|---|---|
 | **Runs on** | Linux, Windows, macOS | Windows | Linux, Windows, macOS |
 | **Price** | Free | Free Home edition; Professional $69 per user | Free |
@@ -151,8 +151,8 @@ still there tomorrow.
 [releases](https://github.com/kingToolbox/WindTerm/releases),
 [guide](https://kingtoolbox.github.io/)). "Not listed" means we
 did not find it there, not that it is impossible. Something wrong or out of date?
-Please [open an issue](https://github.com/majidninja/marsa/issues). MobaXterm and
-WindTerm belong to their owners, who have no part in Marsa.</sub>
+Please [open an issue](https://github.com/majidninja/wharfterm/issues). MobaXterm and
+WindTerm belong to their owners, who have no part in Wharfterm.</sub>
 
 ## Features
 
@@ -169,7 +169,7 @@ WindTerm belong to their owners, who have no part in Marsa.</sub>
 | **Make it yours** | Built-in colour schemes, iTerm2 and Windows Terminal imports, your own shortcuts |
 
 **Careful with secrets.** Saved passwords live in the operating system's
-keychain, never in Marsa's config files. Unknown host keys are never accepted
+keychain, never in Wharfterm's config files. Unknown host keys are never accepted
 silently. The check for new versions is off until you turn it on. Found a
 security problem? Please [report it privately](SECURITY.md).
 
@@ -177,38 +177,38 @@ security problem? Please [report it privately](SECURITY.md).
 
 | System | File |
 |---|---|
-| **Windows** | [Installer (.msi)](https://github.com/majidninja/marsa/releases/latest/download/marsa-windows-x86_64.msi) · [Portable (.zip)](https://github.com/majidninja/marsa/releases/latest/download/marsa-windows-x86_64.zip) |
-| **macOS 11+** | [Apple silicon and Intel (.dmg)](https://github.com/majidninja/marsa/releases/latest/download/marsa-macos-universal.dmg) |
-| **Debian, Ubuntu** | [.deb](https://github.com/majidninja/marsa/releases/latest/download/marsa-linux-x86_64.deb) |
-| **Fedora, RHEL 10, openSUSE** | [.rpm](https://github.com/majidninja/marsa/releases/latest/download/marsa-linux-x86_64.rpm) |
-| **Other Linux** | [AppImage](https://github.com/majidninja/marsa/releases/latest/download/marsa-linux-x86_64.AppImage) · [.tar.gz](https://github.com/majidninja/marsa/releases/latest/download/marsa-linux-x86_64.tar.gz) |
+| **Windows** | [Installer (.msi)](https://github.com/majidninja/wharfterm/releases/latest/download/wharfterm-windows-x86_64.msi) · [Portable (.zip)](https://github.com/majidninja/wharfterm/releases/latest/download/wharfterm-windows-x86_64.zip) |
+| **macOS 11+** | [Apple silicon and Intel (.dmg)](https://github.com/majidninja/wharfterm/releases/latest/download/wharfterm-macos-universal.dmg) |
+| **Debian, Ubuntu** | [.deb](https://github.com/majidninja/wharfterm/releases/latest/download/wharfterm-linux-x86_64.deb) |
+| **Fedora, RHEL 10, openSUSE** | [.rpm](https://github.com/majidninja/wharfterm/releases/latest/download/wharfterm-linux-x86_64.rpm) |
+| **Other Linux** | [AppImage](https://github.com/majidninja/wharfterm/releases/latest/download/wharfterm-linux-x86_64.AppImage) · [.tar.gz](https://github.com/majidninja/wharfterm/releases/latest/download/wharfterm-linux-x86_64.tar.gz) |
 
 Or with a package manager:
 
 ```sh
 # Windows (Scoop)
 scoop bucket add majidninja https://github.com/majidninja/scoop-bucket
-scoop install marsa
+scoop install wharfterm
 
 # macOS (Homebrew)
-brew install --cask majidninja/tap/marsa
+brew install --cask majidninja/tap/wharfterm
 ```
 
-Linux and Windows builds are for x86_64. On Linux, Marsa needs glibc 2.35 or later
+Linux and Windows builds are for x86_64. On Linux, Wharfterm needs glibc 2.35 or later
 (Ubuntu 22.04, Debian 12, RHEL 10 or newer). More in the
 [manual](docs/manual.md#installing).
 
 > [!IMPORTANT]
 > **The packages are not signed yet.**
-> - **Windows 11 with Smart App Control on** blocks Marsa ("we could not verify its
+> - **Windows 11 with Smart App Control on** blocks Wharfterm ("we could not verify its
 >   publisher"), and has no way to allow a single app. We are working on signed
 >   releases.
 > - **Other Windows PCs** may ask first: choose *More info*, then *Run anyway*.
-> - **macOS**: open Marsa the first time with right-click > Open.
+> - **macOS**: open Wharfterm the first time with right-click > Open.
 
 ### Code signing policy
 
-What will be signed, by whom, and what Marsa sends over the network:
+What will be signed, by whom, and what Wharfterm sends over the network:
 [Code signing policy](docs/code-signing.md).
 
 ## Moving from another client?
@@ -216,17 +216,17 @@ What will be signed, by whom, and what Marsa sends over the network:
 Bring your sessions with you:
 
 ```sh
-marsa import openssh                    # hosts from ~/.ssh/config
-marsa import putty sessions.reg         # a PuTTY registry export
-marsa import mobaxterm export.mxtsessions
+wharfterm import openssh                    # hosts from ~/.ssh/config
+wharfterm import putty sessions.reg         # a PuTTY registry export
+wharfterm import mobaxterm export.mxtsessions
 ```
 
 ## Also on the command line
 
 ```sh
-marsa ssh admin@10.0.0.5
-marsa serial /dev/ttyUSB0 115200
-marsa scp backup.tar.gz admin@10.0.0.5:/tmp/
+wharfterm ssh admin@10.0.0.5
+wharfterm serial /dev/ttyUSB0 115200
+wharfterm scp backup.tar.gz admin@10.0.0.5:/tmp/
 ```
 
 ## Build from source
@@ -234,17 +234,17 @@ marsa scp backup.tar.gz admin@10.0.0.5:/tmp/
 With Rust 1.94 or later:
 
 ```sh
-git clone https://github.com/majidninja/marsa.git
-cd marsa
-cargo build --release    # the program is target/release/marsa
+git clone https://github.com/majidninja/wharfterm.git
+cd wharfterm
+cargo build --release    # the program is target/release/wharfterm
 ```
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the code is laid out.
 
 ## Contributing
 
-Marsa is young and moving fast. Bug reports and ideas are welcome in the
-[issues](https://github.com/majidninja/marsa/issues). For code, please read
+Wharfterm is young and moving fast. Bug reports and ideas are welcome in the
+[issues](https://github.com/majidninja/wharfterm/issues). For code, please read
 [CONTRIBUTING.md](CONTRIBUTING.md) and the [Contributor License Agreement](CLA.md)
 first.
 
@@ -252,7 +252,7 @@ first.
 
 Copyright (C) 2026 Majid Ali
 
-Marsa is free software under the
+Wharfterm is free software under the
 [GNU General Public License v3.0 or later](LICENSE), and comes without any
 warranty. The libraries and fonts it is built with keep their own licenses, listed
 in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).

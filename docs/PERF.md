@@ -4,9 +4,9 @@ Every number here was measured; how to repeat it is given with it.
 
 ## Terminal throughput (`cat` of 100 MB, headless)
 
-`cargo run --release -p marsa-term --example feed_throughput [MiB]` feeds
+`cargo run --release -p wharfterm-term --example feed_throughput [MiB]` feeds
 100 MiB of a colored `ls -l`-like listing (SGR color changes on every line)
-through `marsa_term::Terminal` (120x40, 10000 lines of scrollback) in 64 KiB
+through `wharfterm_term::Terminal` (120x40, 10000 lines of scrollback) in 64 KiB
 chunks, as the pane reader does. This is the parser and grid only: no
 transport, no drawing.
 
@@ -19,11 +19,11 @@ What drawing adds is not measured yet (below).
 
 ## Not measured yet (needs a display)
 
-- Cold start of the window: time from `marsa` to the first frame with the
+- Cold start of the window: time from `wharfterm` to the first frame with the
   shell prompt.
 - `cat` of a 100 MB file in the window, end to end (transport + terminal +
-  drawing): `time cat big.txt` inside `marsa`.
-- Idle CPU: `marsa` open with an idle shell for a minute, CPU from `top` or
+  drawing): `time cat big.txt` inside `wharfterm`.
+- Idle CPU: `wharfterm` open with an idle shell for a minute, CPU from `top` or
   `pidstat -p <pid> 10 6`.
 
 The build machine has no display, so these are measured by hand.

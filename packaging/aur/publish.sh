@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build marsa-bin for a release in an Arch Linux container, check that it
+# Build wharfterm-bin for a release in an Arch Linux container, check that it
 # installs and runs, and push it to the AUR.
 #   publish.sh v0.4.4          (as root, in archlinux:base-devel)
 # With AUR_SSH_PRIVATE_KEY unset the package is built and checked only.
@@ -8,9 +8,9 @@ set -euo pipefail
 tag=$1
 version=${tag#v}
 here=$(cd "$(dirname "$0")" && pwd)
-release="https://github.com/majidninja/marsa/releases/download/$tag"
+release="https://github.com/majidninja/wharfterm/releases/download/$tag"
 
-sha=$(curl -fsSL "$release/SHA256SUMS" | awk '$2 == "marsa-linux-x86_64.deb" { print $1 }')
+sha=$(curl -fsSL "$release/SHA256SUMS" | awk '$2 == "wharfterm-linux-x86_64.deb" { print $1 }')
 [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "no checksum for the .deb in $tag" >&2; exit 1; }
 
 # makepkg refuses to run as root.
@@ -26,13 +26,13 @@ source "$work/PKGBUILD"
 pacman -S --noconfirm --needed "${depends[@]}"
 
 su builder -c "cd '$work' && makepkg -f && makepkg --printsrcinfo > .SRCINFO"
-pacman -U --noconfirm "$work"/marsa-bin-"$version"-1-x86_64.pkg.tar.zst
-answer=$(marsa --version)
-[ "$answer" = "marsa $version" ] || { echo "the installed program says: $answer" >&2; exit 1; }
-echo "ok: marsa-bin $version builds, installs and runs"
+pacman -U --noconfirm "$work"/wharfterm-bin-"$version"-1-x86_64.pkg.tar.zst
+answer=$(wharfterm --version)
+[ "$answer" = "wharfterm $version" ] || { echo "the installed program says: $answer" >&2; exit 1; }
+echo "ok: wharfterm-bin $version builds, installs and runs"
 
 if [ -z "${AUR_SSH_PRIVATE_KEY:-}" ]; then
-  echo "::notice::marsa-bin $version was built and checked, but not published: the secret AUR_SSH_PRIVATE_KEY is not set."
+  echo "::notice::wharfterm-bin $version was built and checked, but not published: the secret AUR_SSH_PRIVATE_KEY is not set."
   exit 0
 fi
 
@@ -46,15 +46,15 @@ export GIT_SSH_COMMAND="ssh -i $ssh_dir/key -o IdentitiesOnly=yes -o UserKnownHo
 # A package that is not in the AUR yet clones as an empty repository; the
 # first push makes it.
 aur=$(mktemp -d)
-git clone ssh://aur@aur.archlinux.org/marsa-bin.git "$aur"
+git clone ssh://aur@aur.archlinux.org/wharfterm-bin.git "$aur"
 cp "$work/PKGBUILD" "$work/.SRCINFO" "$aur/"
 cd "$aur"
 git add PKGBUILD .SRCINFO
 if git diff --cached --quiet; then
-  echo "::notice::the AUR already has marsa-bin $version."
+  echo "::notice::the AUR already has wharfterm-bin $version."
   exit 0
 fi
 git -c user.name=majidninja -c user.email=143703501+majidninja@users.noreply.github.com \
-  commit -m "marsa-bin $version"
+  commit -m "wharfterm-bin $version"
 git push origin HEAD:master
-echo "::notice::marsa-bin $version pushed to the AUR."
+echo "::notice::wharfterm-bin $version pushed to the AUR."

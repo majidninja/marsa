@@ -11,10 +11,10 @@ rm -rf "$frames"
 mkdir -p "$frames"
 cd "$root"
 env -u DISPLAY -u WAYLAND_DISPLAY \
-XDG_CONFIG_HOME="$root/crates/marsa/screenshots/config" \
+XDG_CONFIG_HOME="$root/crates/wharfterm/screenshots/config" \
 XDG_DATA_HOME="$frames/data" \
-MARSA_DEMO="$frames" \
-    cargo test -p marsa --bin marsa demo_frames -- --ignored --nocapture
+WHARFTERM_DEMO="$frames" \
+    cargo test -p wharfterm --bin wharfterm demo_frames -- --ignored --nocapture
 # One palette for the whole picture (dark and light scenes both count), and
 # only the changed part of each frame.
 ffmpeg -loglevel error -y -f concat -i "$frames/frames.txt" -filter_complex \

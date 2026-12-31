@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write THIRD-PARTY-LICENSES.txt: the licenses of everything built into Marsa.
+"""Write THIRD-PARTY-LICENSES.txt: the licenses of everything built into Wharfterm.
 
 Run it after changing dependencies. `--check` only reports whether the file is
 up to date (CI does this). Texts come from the crates' own sources; a crate
@@ -80,7 +80,7 @@ def license_files(folder):
 def main():
     shipped = set()
     for target in TARGETS:
-        tree = cargo("tree", "--locked", "-p", "marsa", "-e", "normal",
+        tree = cargo("tree", "--locked", "-p", "wharfterm", "-e", "normal",
                      "--target", target, "--prefix", "none", "-f", "{p}")
         shipped |= {tuple(line.split()[:2]) for line in tree.splitlines() if line.strip()}
     everything = json.loads(cargo("metadata", "--locked", "--format-version", "1"))["packages"]
@@ -124,9 +124,9 @@ def main():
 
     rule = "=" * 78
     out = [
-        "Third-party software in Marsa",
+        "Third-party software in Wharfterm",
         "",
-        "Marsa itself is licensed under the GNU GPL, version 3 or later (see LICENSE).",
+        "Wharfterm itself is licensed under the GNU GPL, version 3 or later (see LICENSE).",
         "It is built with the libraries and fonts below, under their own licenses.",
         "It also contains the Rust standard library, Copyright (c) The Rust Project",
         "Contributors, used under the Apache License 2.0, whose text is below.",

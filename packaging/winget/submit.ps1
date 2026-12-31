@@ -7,11 +7,11 @@
 param([Parameter(Mandatory)][string]$Tag)
 $ErrorActionPreference = 'Stop'
 
-$id = 'majidninja.Marsa'
-$idPath = 'manifests/m/majidninja/Marsa'
+$id = 'majidninja.Wharfterm'
+$idPath = 'manifests/m/majidninja/Wharfterm'
 $upstream = 'microsoft/winget-pkgs'
-$repo = 'majidninja/marsa'
-$msiName = 'marsa-windows-x86_64.msi'
+$repo = 'majidninja/wharfterm'
+$msiName = 'wharfterm-windows-x86_64.msi'
 if ($Tag -notmatch '^v\d+\.\d+\.\d+$') { throw "not a release tag: $Tag" }
 $version = $Tag.Substring(1)
 $release = "https://github.com/$repo/releases/download/$Tag"
@@ -34,7 +34,7 @@ function Get-MsiProperty([string]$Path, [string]$Name) {
 }
 
 # The installer: whole, and the version it says it is.
-$tmp = Join-Path ([IO.Path]::GetTempPath()) "marsa-winget-$version"
+$tmp = Join-Path ([IO.Path]::GetTempPath()) "wharfterm-winget-$version"
 New-Item -ItemType Directory -Force $tmp | Out-Null
 $msi = Join-Path $tmp $msiName
 Invoke-WebRequest "$release/$msiName" -OutFile $msi
@@ -48,7 +48,7 @@ if ($msiVersion -ne $version) { throw "the MSI is version $msiVersion, the tag s
 $productCode = (Get-MsiProperty $msi 'ProductCode').Trim('{', '}').ToUpper()
 if ($productCode -notmatch '^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$') { throw "odd ProductCode: $productCode" }
 $date = (Invoke-Gh api "repos/$repo/releases/tags/$Tag" --jq .published_at).Substring(0, 10)
-Write-Host "Marsa $version, released $date, ProductCode {$productCode}, SHA256 $sha"
+Write-Host "Wharfterm $version, released $date, ProductCode {$productCode}, SHA256 $sha"
 
 # The manifests.
 $dir = Join-Path $tmp $version
@@ -126,9 +126,9 @@ if ($LASTEXITCODE -eq 0) {
 $body = @"
 ## 📖 Description
 
-Marsa $version (``$id``): https://github.com/$repo/releases/tag/$Tag
+Wharfterm $version (``$id``): https://github.com/$repo/releases/tag/$Tag
 
-Opened by Marsa's release workflow. The manifests are written from the release's MSI (ProductCode, version and SHA256 read from the file) and checked with ``winget validate``.
+Opened by Wharfterm's release workflow. The manifests are written from the release's MSI (ProductCode, version and SHA256 read from the file) and checked with ``winget validate``.
 
 ## 📦 Manifest Checklist
 

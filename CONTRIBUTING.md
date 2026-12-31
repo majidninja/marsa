@@ -1,17 +1,17 @@
-# Contributing to Marsa
+# Contributing to Wharfterm
 
 Bug reports, ideas and pull requests are welcome.
 
 ## Before your first pull request
 
-Marsa is licensed under the GNU GPL v3 (or later). To keep the option of
-offering Marsa under other terms in the future, every contributor must
+Wharfterm is licensed under the GNU GPL v3 (or later). To keep the option of
+offering Wharfterm under other terms in the future, every contributor must
 accept the [Contributor License Agreement](CLA.md) once. You keep the
 copyright in your work.
 
 To accept, add this comment to your first pull request:
 
-> I have read the Marsa CLA (CLA.md, version 1.0) and I agree to it.
+> I have read the Wharfterm CLA (CLA.md, version 1.0) and I agree to it.
 
 Pull requests without it can't be merged.
 

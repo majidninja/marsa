@@ -1,18 +1,37 @@
 # Changelog
 
-All notable changes to Marsa are listed here. Versions follow
+All notable changes to Wharfterm are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
+
+## v0.5.0 (2026-12-31)
+
+The app has a new name: **Wharfterm**. Nothing else changes in how it works.
+
+- The program is `wharfterm` (`wharfterm.exe` on Windows, `Wharfterm.app` on
+  macOS), the packages are `wharfterm-linux-x86_64.deb` and so on, and the
+  project lives at <https://github.com/majidninja/wharfterm>.
+- Your settings come with you. At its first start Wharfterm moves the
+  profiles, snippets, appearance and session logs of an earlier version to
+  its own directories, and a password saved in the keychain is found again
+  the first time its session needs it. Files made with `export` before this
+  version still import.
+- Windows: the installer replaces the earlier version. On Linux and macOS
+  remove the earlier package or app yourself; the two do not share files.
+- Scoop: `scoop install wharfterm`. Homebrew:
+  `brew install --cask majidninja/tap/wharfterm`.
+- Environment variables that began with the earlier name begin with
+  `WHARFTERM_` (`WHARFTERM_CONFIG_DIR`, `WHARFTERM_DEBUG_MIFTAH`).
 
 ## v0.4.4 (2026-12-29)
 
-- Windows: Marsa starts on a computer without the Visual C++ Redistributable.
+- Windows: Wharfterm starts on a computer without the Visual C++ Redistributable.
   The program needed `vcruntime140.dll`, which a fresh Windows does not have,
-  and would not start there. The C runtime is now part of `marsa.exe` and
-  `marsa.com`, and the release build checks that it stays so.
-- Marsa can be installed with Scoop on Windows
+  and would not start there. The C runtime is now part of `wharfterm.exe` and
+  `wharfterm.com`, and the release build checks that it stays so.
+- Wharfterm can be installed with Scoop on Windows
   (`scoop bucket add majidninja https://github.com/majidninja/scoop-bucket`,
-  then `scoop install marsa`) and with Homebrew on macOS
-  (`brew install --cask majidninja/tap/marsa`).
+  then `scoop install wharfterm`) and with Homebrew on macOS
+  (`brew install --cask majidninja/tap/wharfterm`).
 
 ## v0.4.3 (2026-12-29)
 
@@ -40,8 +59,8 @@ Faster to connect and lighter on the processor.
 ## v0.4.2 (2026-12-29)
 
 - The start page asks your servers only when you click "Ping". With "Watch
-  servers" on, it used to connect once to every saved server each time Marsa
-  started; now Marsa connects to none of them by itself. Until you click
+  servers" on, it used to connect once to every saved server each time Wharfterm
+  started; now Wharfterm connects to none of them by itself. Until you click
   "Ping" the radar shows the button in its middle.
 - "Watch servers" now only reads the load, memory and disk of servers with an
   open session. Switching it on or off no longer asks the servers again, and
@@ -76,10 +95,10 @@ you do not fully trust, or import files from other people.
   bytes in any output) opens "Receive files (ZMODEM)", and nothing is received
   before you press Start. Received files (ZMODEM, YMODEM) never replace a file:
   a taken name gets a number. Windows device names are refused.
-- Importing a Marsa export from someone else takes nothing that runs by itself:
+- Importing a Wharfterm export from someone else takes nothing that runs by itself:
   the command of local shells, profiles that run a local program, login steps,
   X11 forwarding and settings other than the looks. Tick "I made this file
-  myself" (`marsa import --own <file>`) to take a file of your own whole.
+  myself" (`wharfterm import --own <file>`) to take a file of your own whole.
 - "Edit on this machine" keeps its copy in a folder of your own instead of the
   shared temporary folder and removes it afterwards, opens scripts and
   shortcuts as text instead of running them, and on Windows no longer passes
@@ -106,7 +125,7 @@ you do not fully trust, or import files from other people.
 - X11 forwarding is described as what it is: trusted, like `ssh -Y`.
 - Releases: the build tools are fixed versions checked against their checksums,
   and each downloadable file gets a signed statement of where it was built
-  (`gh attestation verify <file> --repo majidninja/marsa`).
+  (`gh attestation verify <file> --repo majidninja/wharfterm`).
 
 ## v0.4.0 (2026-12-28)
 
@@ -114,19 +133,19 @@ you do not fully trust, or import files from other people.
   and `vnc host` and `rdp user@host` work in quick connect. The desktop takes the size
   of its pane, is scaled to it or shown pixel for pixel; it has full screen, a menu for
   keys such as Ctrl+Alt+Del, a clipboard shared as text, and can go through SSH
-  servers. Marsa asks before it trusts an RDP server's certificate.
-- X11 forwarding without setting anything up: when no `DISPLAY` is set, Marsa uses the
+  servers. Wharfterm asks before it trusts an RDP server's certificate.
+- X11 forwarding without setting anything up: when no `DISPLAY` is set, Wharfterm uses the
   X server that runs, or starts the one installed (VcXsrv or Xming on Windows, XQuartz
   on macOS, Xwayland under Wayland).
 - X11 forwarding finds XQuartz's socket on macOS.
 - tmux windows as tabs: "Open tmux windows as tabs" in the Terminal menu, or type
   `tmux -CC`, here or on a server. tmux's windows and panes become tabs and panes of
-  Marsa with their scrollback, and follow changes made elsewhere.
+  Wharfterm with their scrollback, and follow changes made elsewhere.
 - Mosh: tick "Run the shell over Mosh" in an SSH session, or use `mosh user@host` in
-  quick connect and `marsa mosh` on the command line. The shell stays through sleep, a
+  quick connect and `wharfterm mosh` on the command line. The shell stays through sleep, a
   new network and lost packets; files and tunnels keep using SSH. The server needs the
   `mosh` package.
-- Building Marsa needs Rust 1.94 or later (it was 1.89).
+- Building Wharfterm needs Rust 1.94 or later (it was 1.89).
 - "All commands" closes when you press its button again or click anywhere else, such
   as the terminal; before, only running a command or Esc closed it.
 - The SFTP panel no longer misses a server reached with `ssh` inside a session when
@@ -145,25 +164,25 @@ you do not fully trust, or import files from other people.
 - Post-quantum SSH: `sntrup761x25519-sha512` beside `mlkem768x25519-sha256`, so
   servers from OpenSSH 8.9 on are covered; login and server keys of the type
   `ssh-mldsa44-ed25519` (OpenSSH 10.6).
-- "New SSH key" in Tools, and `marsa keygen`, make post-quantum and Ed25519 keys.
+- "New SSH key" in Tools, and `wharfterm keygen`, make post-quantum and Ed25519 keys.
 - The status bar says whether an SSH session is post-quantum, and with what it is
   protected.
 - "Refuse a server without it" (`post_quantum_only`) in a session's settings.
 - A known server is asked for the type of key it is known by.
 - A session that lost its connection stops trying to reconnect after 10 minutes and
   waits for Enter.
-- Lock screen: after an hour away (or another time), or with Ctrl+Shift+L, Marsa
+- Lock screen: after an hour away (or another time), or with Ctrl+Shift+L, Wharfterm
   shows a black window until you type your password. Sessions go on behind it.
   Off until you choose a password in Settings ▸ Lock screen.
 - `profiles.toml` is written so that only you can read it (Linux, macOS).
 
 ## v0.2.1 (2026-12-25)
 
-- Windows: Marsa opens without a terminal window behind it. The command line is
-  `marsa.com`, beside `marsa.exe`; typing `marsa` in a terminal finds it.
+- Windows: Wharfterm opens without a terminal window behind it. The command line is
+  `wharfterm.com`, beside `wharfterm.exe`; typing `wharfterm` in a terminal finds it.
 - Windows: the installer has pages: it asks for the folder and whether to put a
   shortcut on the desktop. An update keeps both choices.
-- The window has Marsa's own icon in its title bar.
+- The window has Wharfterm's own icon in its title bar.
 
 ## v0.2.0 (2026-12-24)
 
@@ -174,8 +193,8 @@ you do not fully trust, or import files from other people.
 - SSH tunnels as a kind of new session: local, remote and SOCKS tunnels that run
   without a tab, made in a form drawn as the way connections go, listed in Tools ▸
   SSH tunnels. A key file can be chosen for the SSH server, and for the host behind
-  it, which Marsa then logs in to as well. They share a
-  login per server, reconnect by themselves, can start with Marsa, and show their
+  it, which Wharfterm then logs in to as well. They share a
+  login per server, reconnect by themselves, can start with Wharfterm, and show their
   connections and traffic. Kept as `[[tunnel]]` in the profile file.
 - Forwards on `localhost` take connections on both 127.0.0.1 and ::1; before, only
   on the one the system names first.
@@ -197,8 +216,8 @@ you do not fully trust, or import files from other people.
 - Plain text is shown in many colours in `less`, `vi` and other full-screen
   programs too.
 - Every package includes the license and `THIRD-PARTY-LICENSES.txt`, the licenses
-  of the libraries and fonts Marsa is built with.
-- `marsa.exe` has an icon, and Windows shows its name, version and publisher.
+  of the libraries and fonts Wharfterm is built with.
+- `wharfterm.exe` has an icon, and Windows shows its name, version and publisher.
 
 ## v0.1.0 (2026-12-18)
 

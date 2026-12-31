@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in Marsa does not work the way it should
+description: Something in Wharfterm does not work the way it should
 labels: ["bug"]
 body:
   - type: markdown
@@ -8,7 +8,7 @@ body:
         Thank you for taking the time to report this.
 
         **Security problem?** Please do not report it here. Use
-        [Report a vulnerability](https://github.com/majidninja/marsa/security/advisories/new) instead.
+        [Report a vulnerability](https://github.com/majidninja/wharfterm/security/advisories/new) instead.
 
         Before you post, please remove passwords, keys, and any host names or addresses you want to keep private.
   - type: textarea
@@ -31,8 +31,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: Marsa version
-      description: From `marsa --version`, or the About window.
+      label: Wharfterm version
+      description: From `wharfterm --version`, or the About window.
       placeholder: "0.4.3"
     validations:
       required: true
@@ -57,7 +57,7 @@ body:
   - type: dropdown
     id: area
     attributes:
-      label: Which part of Marsa?
+      label: Which part of Wharfterm?
       multiple: true
       options:
         - SSH
@@ -83,5 +83,5 @@ body:
     id: logs
     attributes:
       label: Logs or error text
-      description: Any error message, or output from running `marsa` in a terminal. Check it for secrets first.
+      description: Any error message, or output from running `wharfterm` in a terminal. Check it for secrets first.
       render: text

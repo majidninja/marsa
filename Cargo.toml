@@ -1,18 +1,18 @@
 [workspace]
 resolver = "3"
-members = ["crates/marsa-core", "crates/marsa", "crates/marsa-drop", "crates/marsa-term"]
+members = ["crates/wharfterm-core", "crates/wharfterm", "crates/wharfterm-drop", "crates/wharfterm-term"]
 
 [workspace.package]
-version = "0.4.4"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.94"
-repository = "https://github.com/majidninja/marsa"
+repository = "https://github.com/majidninja/wharfterm"
 license = "GPL-3.0-or-later"
 
 [workspace.dependencies]
-marsa-core = { path = "crates/marsa-core" }
-marsa-term = { path = "crates/marsa-term" }
-marsa-drop = { path = "crates/marsa-drop" }
+wharfterm-core = { path = "crates/wharfterm-core" }
+wharfterm-term = { path = "crates/wharfterm-term" }
+wharfterm-drop = { path = "crates/wharfterm-drop" }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync", "macros", "time", "fs"] }
