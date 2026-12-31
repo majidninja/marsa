@@ -1,6 +1,6 @@
 # Write the winget manifests for a release from the templates beside this
 # script, check them, and open a pull request at microsoft/winget-pkgs.
-#   submit.ps1 v0.4.4          (on Windows; needs the gh command)
+#   submit.ps1 v0.5.0          (on Windows; needs the gh command)
 # GH_TOKEN reads the release. With WINGET_TOKEN unset the manifests are
 # written and checked only. WINGET_TOKEN is a personal access token (classic,
 # scope public_repo) of the owner of the fork <owner>/winget-pkgs.

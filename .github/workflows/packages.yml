@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: The release to package, as its tag (v0.4.4)
+        description: The release to package, as its tag (v0.5.0)
         required: true
 
 permissions:

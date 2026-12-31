@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build wharfterm-bin for a release in an Arch Linux container, check that it
 # installs and runs, and push it to the AUR.
-#   publish.sh v0.4.4          (as root, in archlinux:base-devel)
+#   publish.sh v0.5.0          (as root, in archlinux:base-devel)
 # With AUR_SSH_PRIVATE_KEY unset the package is built and checked only.
 set -euo pipefail
 
